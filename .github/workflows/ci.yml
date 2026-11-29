@@ -16,3 +16,5 @@ jobs:
       - run: python -m compileall .
       - name: Test extracted platform API primitives
         run: PYTHONPATH=.private/platform/a1os-platform-api/api pytest -q tests/unit/test_platform_primitives.py
+      - name: Test platform SQLite adapter
+        run: PYTHONPATH=.private/platform/a1os-platform-api/api pytest -q tests/unit/test_platform_sqlite.py
