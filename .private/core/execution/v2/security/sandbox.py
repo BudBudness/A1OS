@@ -17,7 +17,15 @@ class Sandbox:
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
         )
-        stdout, stderr = await proc.communicate()
+        timeout = float(request.payload.get("timeout_seconds", 120))
+        try:
+            stdout, stderr = await asyncio.wait_for(
+                proc.communicate(), timeout=timeout
+            )
+        except asyncio.TimeoutError as exc:
+            proc.kill()
+            stdout, stderr = await proc.communicate()
+            raise TimeoutError("adapter-timeout") from exc
 
         return {
             "returncode": proc.returncode,
