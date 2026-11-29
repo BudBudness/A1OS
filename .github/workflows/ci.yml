@@ -17,7 +17,7 @@ jobs:
           python -m pip install -r requirements.txt
       - name: Compile repository Python sources
         run: python -m compileall -q .
-      - name: Test platform and operations contracts
+      - name: Test platform, operations and engineering contracts
         env:
           PYTHONPATH: .private/platform/a1os-platform-api/api:.private
         run: |
@@ -25,7 +25,10 @@ jobs:
             tests/unit/test_platform_primitives.py \
             tests/unit/test_platform_sqlite.py \
             tests/unit/test_ops_reconciler.py \
-            tests/unit/test_sandbox_timeout.py
+            tests/unit/test_sandbox_timeout.py \
+            tests/unit/test_engineering_contract.py
+      - name: Validate neutral engineering contract
+        run: python scripts/control-plane/check_engineering_contract.py --check
       - name: Validate managed shell entrypoints
         run: |
           for script in \
