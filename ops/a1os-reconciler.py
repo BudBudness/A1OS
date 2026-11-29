@@ -1,76 +1,54 @@
 #!/data/data/com.termux/files/usr/bin/python3
-"""A1OS reconciler — diffs desired state (ops/services.json) against reality.
+"""Reconcile A1OS services against the repository's desired service registry."""
+from __future__ import annotations
 
-For each service in the registry (in boot order): probe the local health URL.
-If it fails, run the service's adapter (restart script) and re-probe with
-retries. Print one line per service on stdout so the watchdog can timestamp
-and ntfy-alert them, and write a machine-readable summary to
-state/reconciler-status.json.
-
-External observer: if configured, fetch the Cloudflare health-checker
-/status. A service that is externally "down" but locally healthy is reported
-as a WARNING (not restarted) — a tunnel outage must not trigger a restart
-loop.
-
-Exit status: 0 if every service reconciled, 1 otherwise.
-
-Adapters are spawned with close_fds so the watchdog flock (fd 9) is never
-inherited by long-running children.
-"""
+import asyncio
 import datetime
 import json
 import os
-import subprocess
+from pathlib import Path
 import sys
 import time
-import urllib.error
 import urllib.request
 
-ROOT = os.path.expanduser("~/A1OS_RESTORED")
-REGISTRY = os.path.join(ROOT, "ops/services.json")
-STATUS_FILE = os.path.join(ROOT, "state/reconciler-status.json")
-LOG_FILE = os.path.join(ROOT, "logs/reconciler.log")
+ROOT = Path(__file__).resolve().parents[1]
+PRIVATE_ROOT = ROOT / ".private"
+if str(PRIVATE_ROOT) not in sys.path:
+    sys.path.insert(0, str(PRIVATE_ROOT))
+
+from core.execution.v2.security.sandbox import Sandbox
+
+REGISTRY = ROOT / "ops/services.json"
+STATUS_FILE = ROOT / "state/reconciler-status.json"
+LOG_FILE = ROOT / "logs/reconciler.log"
 
 PROBE_TIMEOUT = 5
 ADAPTER_TIMEOUT = 120
 MAX_RETRIES = 3
 
 
-def log(msg: str) -> None:
-    ts = datetime.datetime.now(datetime.UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
-    with open(LOG_FILE, "a") as fh:
-        fh.write(f"{ts} {msg}\n")
+def log(message: str) -> None:
+    LOG_FILE.parent.mkdir(parents=True, exist_ok=True)
+    timestamp = datetime.datetime.now(datetime.UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    with LOG_FILE.open("a", encoding="utf-8") as handle:
+        handle.write(f"{timestamp} {message}\n")
 
 
-def probe(url: str):
+def probe(url: str) -> int | None:
     try:
-        req = urllib.request.Request(url, method="GET")
-        with urllib.request.urlopen(req, timeout=PROBE_TIMEOUT) as resp:
-            return resp.status
+        request = urllib.request.Request(url, method="GET")
+        with urllib.request.urlopen(request, timeout=PROBE_TIMEOUT) as response:
+            return response.status
     except Exception:
         return None
 
 
-def run_adapter(service):
+def run_adapter(service: dict) -> str:
     adapter = service.get("adapter", [])
-
     if service.get("type") == "observer":
         return "observer-only"
-
     if not adapter:
         return "no-adapter"
-
-    import asyncio
-    from core.execution.v2.security.sandbox import Sandbox
-    from core.lifecycle import ExecutionBroker, ExecutionRequest
-
-    async def executor(request):
-        result = await Sandbox().execute(
-            command if isinstance(command, str) else " ".join(map(str, command))
-        )
-        if result.state.value != "completed":
-            raise RuntimeError(result.error or "execution_failed")
-        return stdout.decode(errors="replace")
 
     token = os.environ.get("A1OS_RECONCILER_APPROVAL_TOKEN")
     if not token:
@@ -78,132 +56,120 @@ def run_adapter(service):
 
     try:
         result = asyncio.run(
-            ExecutionBroker(executor=executor).execute_async(
-                ExecutionRequest(
-                    command=" ".join(map(str, adapter)),
-                    payload={"service": service.get("name"), "adapter": adapter},
-                    approval_token=token,
-                    request_id=f"reconciler-{service.get('name', 'unknown')}",
-                )
+            Sandbox().execute(
+                adapter,
+                approval_token=token,
+                request_id=f"reconciler-{service.get('name', 'unknown')}",
+                payload={
+                    "service": service.get("name"),
+                    "timeout_seconds": ADAPTER_TIMEOUT,
+                },
             )
         )
-        if result.state.value == "completed":
-            return "adapter-ok"
-        if result.error and "adapter-timeout" in result.error:
-            return "adapter-timeout"
-        if result.error and "human_approval_required" in result.error:
-            return "adapter-blocked"
-        return "adapter-failed"
     except TimeoutError:
         return "adapter-timeout"
-    except Exception:
+    except Exception as exc:
+        log(f"adapter execution failed for {service.get('name')}: {type(exc).__name__}")
         return "adapter-failed"
 
-def external_status(observer_url: str) -> dict:
+    if result.state.value != "completed":
+        error = result.error or ""
+        if "human_approval_required" in error or "authorization_failed" in error:
+            return "adapter-blocked"
+        if "adapter-timeout" in error or "TimeoutError" in error:
+            return "adapter-timeout"
+        return "adapter-failed"
+
+    execution = result.result
+    if isinstance(execution, dict) and execution.get("returncode") == 0:
+        return "adapter-ok"
+    return "adapter-failed"
+
+
+def external_status(observer_url: str | None) -> dict:
     if not observer_url:
         return {}
     try:
-        req = urllib.request.Request(observer_url, headers={"Accept": "application/json"})
-        with urllib.request.urlopen(req, timeout=PROBE_TIMEOUT) as resp:
-            data = json.loads(resp.read().decode())
-        return {svc["name"]: svc["status"] for svc in data.get("services", [])}
+        request = urllib.request.Request(
+            observer_url, headers={"Accept": "application/json"}
+        )
+        with urllib.request.urlopen(request, timeout=PROBE_TIMEOUT) as response:
+            data = json.loads(response.read().decode("utf-8"))
+        return {
+            service["name"]: service["status"]
+            for service in data.get("services", [])
+            if "name" in service and "status" in service
+        }
     except Exception as exc:
-        log(f"external observer unavailable: {exc}")
+        log(f"external observer unavailable: {type(exc).__name__}")
         return {}
 
 
 def main() -> int:
-    os.makedirs(os.path.join(ROOT, "state"), exist_ok=True)
-    os.makedirs(os.path.join(ROOT, "logs"), exist_ok=True)
+    (ROOT / "state").mkdir(parents=True, exist_ok=True)
+    (ROOT / "logs").mkdir(parents=True, exist_ok=True)
 
-    with open(REGISTRY) as fh:
-        registry = json.load(fh)
-    services = sorted(registry["services"], key=lambda s: s.get("boot_order", 999))
-    external = external_status(registry.get("external_observer", ""))
+    with REGISTRY.open(encoding="utf-8") as handle:
+        registry = json.load(handle)
+    services = sorted(
+        registry["services"], key=lambda service: service.get("boot_order", 999)
+    )
+    external = external_status(registry.get("external_observer"))
 
     results = []
     failed = False
-    for svc in services:
-        name = svc["name"]
-
-        # Observers never participate in lifecycle control
-        if svc.get("type") == "observer":
-            results.append({
-                "name": name,
-                "status": "observer"
-            })
+    for service in services:
+        name = service["name"]
+        if service.get("type") == "observer":
+            results.append({"name": name, "status": "observer"})
             print(f"PASS service={name} observer-only", flush=True)
             continue
 
-        url = svc["health_local"]
+        url = service["health_local"]
         status = probe(url)
-
         if status is not None:
-            entry = {
-                "name": name,
-                "status": "ok",
-                "http": status
-            }
-
+            entry = {"name": name, "status": "ok", "http": status}
             if external.get(name) == "down":
                 entry["external"] = "down"
-                print(
-                    f"WARN service={name} external=down (local ok)",
-                    flush=True
-                )
+                print(f"WARN service={name} external=down (local ok)", flush=True)
             else:
-                print(
-                    f"PASS service={name}",
-                    flush=True
-                )
-
+                print(f"PASS service={name}", flush=True)
             results.append(entry)
             continue
 
-        adapter_result = run_adapter(svc)
-
+        adapter_result = run_adapter(service)
         recovered_status = None
-
         if adapter_result == "adapter-ok":
             for _ in range(MAX_RETRIES):
                 recovered_status = probe(url)
-
                 if recovered_status is not None:
                     break
-
                 time.sleep(3)
 
         if recovered_status is not None:
             results.append({
-                "name": name,
-                "status": "recovered",
-                "http": recovered_status
+                "name": name, "status": "recovered", "http": recovered_status
             })
-            print(
-                f"RECOVERED service={name} adapter=ok",
-                flush=True
-            )
+            print(f"RECOVERED service={name} adapter=ok", flush=True)
         else:
             failed = True
             results.append({
-                "name": name,
-                "status": "down"
+                "name": name, "status": "down", "adapter": adapter_result
             })
             print(
-                f"FAIL service={name} recovery-failed",
-                flush=True
+                f"FAIL service={name} recovery-failed adapter={adapter_result}",
+                flush=True,
             )
 
-    with open(STATUS_FILE, "w") as fh:
-        json.dump(
-            {
-                "generated_at": datetime.datetime.now(datetime.UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
-                "overall": "down" if failed else "ok",
-                "services": results,
-            },
-            fh,
-            indent=2,
-        )
+    summary = {
+        "generated_at": datetime.datetime.now(datetime.UTC).strftime(
+            "%Y-%m-%dT%H:%M:%SZ"
+        ),
+        "overall": "down" if failed else "ok",
+        "services": results,
+    }
+    with STATUS_FILE.open("w", encoding="utf-8") as handle:
+        json.dump(summary, handle, indent=2)
     return 1 if failed else 0
 
 
