@@ -1,11 +1,27 @@
-
 name: A1OS CI/CD
-on: [push]
+on:
+  push:
+  pull_request:
 jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v3
-      - run: pip install -r requirements.txt
-      - run: python -m unittest discover tests
-
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+      - name: Compile repository Python sources
+        run: python -m compileall -q .
+      - name: Test extracted platform API primitives
+        env:
+          PYTHONPATH: .private/platform/a1os-platform-api/api
+        run: python -m pytest -q tests/unit/test_platform_primitives.py
+      - name: Test platform SQLite adapter
+        env:
+          PYTHONPATH: .private/platform/a1os-platform-api/api
+        run: python -m pytest -q tests/unit/test_platform_sqlite.py
