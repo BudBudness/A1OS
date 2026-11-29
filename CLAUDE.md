@@ -1,5 +1,7 @@
 # A1OS
 
+> `CLAUDE.md` files are the only agent instruction files in this repository. Do not add or rely on other agent instruction files (for example `AGENTS.md` or Codex configuration).
+
 Autonomous multi-engine AI/agent orchestration platform ("A1OS Factory"). Python monolith (`core/`, `infra/`, `api/`) plus Node tooling and productized "OS" packages under `products/`. Product verticals are maintained under `products/verticals/`; Little Oaks is preserved as an independent product vertical. Remote: `https://github.com/BudBudness/A1OS.git`, canonical development branch: `build/a1os-next-stack`. Repo-local OpenCode agents encode extra operational constraints — read `.opencode/agents/little-oaks.md` (live-stack ops, hard rules) and `.opencode/agents/security-auditor.md` before operating the stack or auditing it.
 
 ## Environment
