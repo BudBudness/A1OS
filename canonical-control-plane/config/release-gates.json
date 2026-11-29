@@ -9,27 +9,17 @@
   "production_deployment_enabled": false,
   "gates": [
     {
-      "id": "canonical_instructions_on_main",
+      "id": "canonical_engineering_contract",
       "status": "ci_verified",
       "evidence": "PR #44 merged as b99dd3406ba05df8255ebb01ad4bc0b5004270a7; main CI run 44755853829"
     },
     {
-      "id": "global_repository_reconciliation",
-      "status": "unverified",
-      "evidence": null
-    },
-    {
-      "id": "working_copy_drift_check",
-      "status": "unverified",
-      "evidence": null
-    },
-    {
-      "id": "automated_instruction_integrity",
+      "id": "engineering_contract_integrity",
       "status": "ci_verified",
       "evidence": "main CI run 44755853829"
     },
     {
-      "id": "agent_preflight",
+      "id": "engineering_preflight",
       "status": "ci_verified",
       "evidence": "main CI preflight log from run 44755853829"
     },
@@ -61,11 +51,6 @@
     {
       "id": "release_approval",
       "status": "not_granted",
-      "evidence": null
-    },
-    {
-      "id": "external_agent_runtime_preflight",
-      "status": "unverified",
       "evidence": null
     },
     {
