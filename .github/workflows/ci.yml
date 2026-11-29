@@ -11,10 +11,28 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
-      - run: python -m pip install --upgrade pip
-      - run: if [ -f requirements.txt ]; then pip install -r requirements.txt; fi
-      - run: python -m compileall .
-      - name: Test extracted platform API primitives
-        run: PYTHONPATH=.private/platform/a1os-platform-api/api pytest -q tests/unit/test_platform_primitives.py
-      - name: Test platform SQLite adapter
-        run: PYTHONPATH=.private/platform/a1os-platform-api/api pytest -q tests/unit/test_platform_sqlite.py
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+      - name: Compile repository Python sources
+        run: python -m compileall -q .
+      - name: Test platform and operations contracts
+        env:
+          PYTHONPATH: .private/platform/a1os-platform-api/api:.private
+        run: |
+          python -m pytest -q \
+            tests/unit/test_platform_primitives.py \
+            tests/unit/test_platform_sqlite.py \
+            tests/unit/test_ops_reconciler.py \
+            tests/unit/test_sandbox_timeout.py
+      - name: Validate managed shell entrypoints
+        run: |
+          for script in \
+            A1OS_RUNTIME_RESTART.sh \
+            A1OS_ENGINEERING_GATES/RUN_ALL_WORK_UNITS.sh \
+            A1OS_ENGINEERING_GATES/GATE_LIB.sh \
+            A1OS_ENGINEERING_GATES/WU-14_BACKUP_RESTORE.sh \
+            ops/adapters/restart-platform-api.sh; do
+            bash -n "$script"
+          done
