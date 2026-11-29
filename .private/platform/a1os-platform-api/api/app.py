@@ -9,6 +9,9 @@ from datetime import datetime, timezone, timedelta
 from pathlib import Path
 from typing import Optional
 
+from a1os_platform.security.passwords import hash_password as _hash_password, verify_password as _verify_password
+from a1os_platform.http.pagination import page_params as _page_params, pagination_sql as _pagination_sql
+
 from fastapi.responses import FileResponse
 from a1os_production_boundary import principal as a1os_principal, require as a1os_require, tenant_id as a1os_tenant_id, actor as a1os_actor, money as a1os_money, audit as a1os_audit, migrate as a1os_boundary_migrate
 from fastapi.staticfiles import StaticFiles
@@ -155,26 +158,7 @@ def _init_db():
 # PASSWORD HASHING
 # ============================================================
 
-def _hash_password(password: str) -> str:
-    salt = secrets.token_bytes(16).hex()
-    dk = hashlib.pbkdf2_hmac(
-        "sha256", password.encode(), bytes.fromhex(salt), PBKDF2_ITERATIONS
-    )
-    return f"pbkdf2_sha256${PBKDF2_ITERATIONS}${salt}${dk.hex()}"
 
-
-def _verify_password(password: str, stored: str) -> bool:
-    try:
-        _, iters, salt, expected = stored.split("$")
-        dk = hashlib.pbkdf2_hmac(
-            "sha256",
-            password.encode(),
-            bytes.fromhex(salt),
-            int(iters),
-        )
-        return secrets.compare_digest(dk.hex(), expected)
-    except Exception:
-        return False
 
 
 # ============================================================
@@ -467,30 +451,7 @@ def _audit(conn, actor, entity_type, entity_id, action, details=None):
 # PAGINATION HELPERS
 # ============================================================
 
-def _page_params(request, default_limit=None, max_limit=500):
-    limit = default_limit
-    raw_limit = request.query_params.get("limit")
-    if raw_limit is not None:
-        try:
-            limit = int(raw_limit)
-        except (TypeError, ValueError):
-            limit = default_limit
-    try:
-        offset = int(request.query_params.get("offset", "0"))
-    except (TypeError, ValueError):
-        offset = 0
-    if limit is not None:
-        limit = max(0, min(limit, max_limit))
-    offset = max(offset, 0)
-    return limit, offset
 
-
-def _pagination_sql(limit, offset):
-    if limit is not None:
-        return " LIMIT ? OFFSET ?", [limit, offset]
-    if offset:
-        return " OFFSET ?", [offset]
-    return "", []
 
 
 # ============================================================

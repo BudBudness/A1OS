@@ -14,3 +14,5 @@ jobs:
       - run: python -m pip install --upgrade pip
       - run: if [ -f requirements.txt ]; then pip install -r requirements.txt; fi
       - run: python -m compileall .
+      - name: Test extracted platform API primitives
+        run: PYTHONPATH=.private/platform/a1os-platform-api/api pytest -q tests/unit/test_platform_primitives.py
