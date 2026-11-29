@@ -135,7 +135,79 @@ Each provider adapter declares:
 
 An agent's output is untrusted input until validated. An agent cannot grant itself permissions, change policy or approve its own high-impact action.
 
-## 5. Shared service boundaries
+## 5. Agent orchestration architecture
+
+Agents are first-class execution participants. Repository folders, manifests and module boundaries organize code; they are not the orchestration model. A1OS coordinates specialist agents through a governed orchestration runtime while retaining deterministic execution, policy enforcement and verifiable outcomes.
+
+### 5.1 Control and execution hierarchy
+
+```text
+User / API / CLI
+      |
+Intent + Context Resolver
+      |
+Policy, Identity, Tenant and Risk Context
+      |
+Orchestrator (plan, delegate, coordinate, reconcile)
+      |
+Agent Registry + Capability Router
+      |
+Specialist Agents
+  | architecture | engineering | research |
+  | operations | security | data | product |
+      |
+Tool / Workflow Gateway
+      |
+Deterministic Functions and Runners
+  | GitHub | Cloudflare | Termux | approved APIs |
+      |
+Independent Verification + Evidence Store
+      |
+Result / Execution Receipt
+```
+
+The orchestrator owns task decomposition, dependency ordering, delegation, shared task state, timeouts, retries, cancellation, escalation and final reconciliation. Specialist agents own bounded reasoning tasks and produce typed proposals or work products. Tools and deterministic workflows perform authorised side effects. Independent verifiers establish whether acceptance criteria were met.
+
+### 5.2 Agent contract and lifecycle
+
+Every registered agent declares a versioned manifest containing:
+- Stable agent ID, purpose, owner and lifecycle state.
+- Input/output schemas and supported task classes.
+- Capabilities, tool scopes and data classifications.
+- Model/provider requirements, fallback and budget limits.
+- Read/write boundaries and permitted execution targets.
+- Timeout, retry, concurrency and cancellation behaviour.
+- Required verifier, acceptance criteria and evidence schema.
+- Human approval tier and escalation conditions.
+
+Lifecycle: `DISCOVER → SELECT → ASSIGN → EXECUTE → VERIFY → ACCEPT | RETRY | ESCALATE → RECORD`.
+
+Agent outputs are untrusted proposals until schema validation, policy checks and independent verification succeed. An agent cannot expand its own capability manifest, grant permissions, alter governance policy, approve its own high-impact action or bypass the orchestrator.
+
+### 5.3 Orchestration rules
+
+- Use a coordinator with explicit specialist delegation; avoid uncontrolled agent-to-agent spawning.
+- Persist task graph, dependencies, checkpoints, artifact references and state transitions.
+- Prefer deterministic functions for calculations, state changes, policy evaluation, data movement and repeatable operations.
+- Use agents for ambiguity, synthesis, planning, diagnosis and bounded adaptive work.
+- Require idempotency keys for retryable side effects; never blindly replay non-idempotent actions.
+- Enforce tenant, actor, purpose, data classification and least-privilege context at every tool boundary.
+- Apply budgets and concurrency limits globally, per tenant, per workflow and per agent.
+- Support cancellation, deadline propagation, partial failure, compensation and resumable execution.
+- Route critical outputs through a verifier that is independent of the producing agent.
+- Record model/provider identity, prompt/template version, tool calls, policy decisions, artifact hashes and verification results without logging secrets.
+
+### 5.4 Trust and approval boundaries
+
+The orchestrator may coordinate approved work but is not itself an approval authority. Approval requirements are derived from the operation's risk classification and enforced by the execution gateway. Destructive, irreversible, production-impacting, financial, external-consequence and security-sensitive actions require the configured explicit approval before execution. Credentials, permissions, identity, DNS and access-policy changes remain separately protected.
+
+### 5.5 Failure and recovery
+
+Agent or provider failure must not corrupt authoritative state. The orchestrator records failure reason and checkpoint, applies bounded retries only where safe, selects an approved fallback when available, or escalates with the exact blocker. A completed agent response is not a completed workflow: the workflow closes only after required verification and evidence are present.
+
+---
+
+## 6. Shared service boundaries
 
 | Service | Owns | Must not own |
 |---|---|---|
@@ -150,7 +222,7 @@ An agent's output is untrusted input until validated. An agent cannot grant itse
 | Integration registry | Integration metadata and credential references | Secret values in ordinary records |
 | Audit/observability | Append-only event evidence, metrics, traces | Mutable business source of truth |
 
-## 6. Data architecture
+## 7. Data architecture
 
 ### 6.1 Logical data domains
 - Identity and session data.
@@ -182,7 +254,7 @@ Queues carry asynchronous work references and idempotency keys, not unrestricted
 ### 6.4 Data lifecycle
 Every data class defines purpose, owner, collection basis, allowed processors, region/transfer posture, retention, deletion, backup and export rules. Legal retention and deletion conflicts are resolved through documented policy, not ad hoc operator action.
 
-## 7. Identity and access
+## 8. Identity and access
 
 Use a platform-owned authentication and session design compatible with the approved provider boundary. Do not assume Cloudflare Access is a complete consumer identity solution.
 
@@ -196,7 +268,7 @@ Required controls:
 - Audited role/permission changes.
 - Optional external identity adapters only after explicit provider and privacy review.
 
-## 8. Payments and entitlements
+## 9. Payments and entitlements
 
 Implement a provider-independent payment interface with provider-specific adapters.
 
@@ -214,7 +286,7 @@ Requirements:
 - Do not store raw card data.
 - Confirm recurring mobile-money mandate support provider by provider; do not assume push payments create automatic renewals.
 
-## 9. Academy publishing architecture
+## 10. Academy publishing architecture
 
 Content lifecycle:
 `draft → review → approved → published → review_due | withdrawn`
@@ -231,7 +303,7 @@ Content records include:
 
 General educational information must remain distinguishable from regulated training. Formal vocational programmes require a separate regulatory gate before sale or delivery.
 
-## 10. Environment maintenance safety model
+## 11. Environment maintenance safety model
 
 Maintenance workflow:
 `DISCOVER → CLASSIFY → VALIDATE → BACKUP → APPROVE_IF_REQUIRED → EXECUTE → VERIFY → REPORT`
@@ -246,7 +318,7 @@ Classes:
 
 Every maintenance run produces a receipt with inventory digest, classification counts, actions, skipped items, verification results and recovery reference. A successful cleanup is not measured by bytes deleted; it is measured by safe verified improvement.
 
-## 11. API and module contracts
+## 12. API and module contracts
 
 - Version public APIs and domain contracts.
 - Use explicit schemas and validation.
@@ -259,7 +331,7 @@ Every maintenance run produces a receipt with inventory digest, classification c
 
 Avoid premature microservices. Begin with a modular monolith or a small set of deployable services with strict module boundaries. Split services only when independent scaling, security, ownership or release cadence justifies the operational cost.
 
-## 12. Security and resilience
+## 13. Security and resilience
 
 Mandatory design controls:
 - Threat modelling and secure defaults.
@@ -275,7 +347,7 @@ Mandatory design controls:
 - Independent staging and production resources.
 - No production deployment based solely on a green unit-test suite.
 
-## 13. Observability and evidence
+## 14. Observability and evidence
 
 Every workflow and service should expose:
 - Health and readiness.
@@ -290,7 +362,7 @@ Every workflow and service should expose:
 
 An execution receipt records what happened; it is not itself proof that the outcome was correct. Verification evidence must be linked separately.
 
-## 14. CI, release and governance
+## 15. CI, release and governance
 
 The repository policy hierarchy remains authoritative. CI must verify:
 - Instruction discovery and policy integrity.
@@ -316,7 +388,7 @@ Instruction Enforcement V2 is a cross-cutting requirement:
 
 Hooks are guardrails, not a universal sandbox. The execution boundary must enforce permissions independently of agent instructions.
 
-## 15. Non-functional targets to validate
+## 16. Non-functional targets to validate
 
 These are target categories, not yet committed numeric SLAs:
 - Availability and recovery objectives per service tier.
@@ -331,7 +403,7 @@ These are target categories, not yet committed numeric SLAs:
 
 Set numeric SLOs only after workload and user research, baseline measurement and cost modelling.
 
-## 16. Architecture decisions required before implementation
+## 17. Architecture decisions required before implementation
 
 | Decision | Proposed direction | Required evidence |
 |---|---|---|
@@ -346,7 +418,7 @@ Set numeric SLOs only after workload and user research, baseline measurement and
 | Payment integration | Provider abstraction | Two-provider comparison and sandbox reconciliation |
 | Academy regulation | General content separated from formal TVET | Ugandan legal/regulatory review |
 
-## 17. Implementation sequence and gates
+## 18. Implementation sequence and gates
 
 1. Reconcile current A1OS code and runtime against this target without modifying production.
 2. Define domain manifests, shared contracts, threat model and data classification.
