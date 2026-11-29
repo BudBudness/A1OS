@@ -2,55 +2,50 @@
 
 This directory is the isolated implementation boundary for the Eddie Billions Canonical Engineering Control Plane.
 
-## Approved platform boundary
+## Canonical governance
 
-- Cloudflare: runtime, infrastructure, data, storage, access and observability.
-- GitHub: source control, review, CI/CD and release records.
-- Termux: local operator tooling and execution.
+- Repository authority: `/ENGINEERING.md`.
+- Scoped authority: `canonical-control-plane/ENGINEERING.md`.
+- Deterministic validator: `scripts/control-plane/check_engineering_contract.py`.
+- Release evaluator: `scripts/control-plane/check_release_gates.py`.
 
-Vercel, Supabase, Convex, and any other unapproved provider are prohibited as dependencies or execution targets in this workspace. Product code elsewhere in this monorepo is outside this guard's scan scope and is not changed by this policy.
+These are neutral engineering contracts. No AI agent, model provider, editor-specific instruction file, MCP server or agent hook is required to inspect, build, test, release or operate this system.
+
+## Approved platform
+
+- **GitHub:** source control, review, CI/CD and release records.
+- **Cloudflare:** infrastructure, runtime, data, storage, access and observability.
+- **Termux:** local operator tooling and execution.
+
+Vercel, Supabase, Convex, Firebase, Google OAuth and other unapproved providers are prohibited as dependencies or execution targets in this workspace. Product code elsewhere in the monorepo is outside this guard's scan scope and is not changed by this policy.
 
 ## Directory contract
 
-- `src/`: control-plane application and library source.
+- `src/`: application and library source.
 - `config/`: provider/resource allowlists and non-secret configuration.
 - `infra/`: Cloudflare infrastructure definitions.
-- `workflows/`: reusable control-plane workflow definitions, if needed.
+- `workflows/`: reusable workflow definitions, if needed.
 
-Do not place secrets in this directory. Use protected GitHub environments and a dedicated staging deployment identity. Never reuse production credentials or bindings.
+Never store secrets here. Use protected GitHub environments and dedicated staging identities. Never reuse production credentials or bindings.
 
-## Enforcement
+## Deterministic enforcement
 
-`.github/workflows/canonical-control-plane-policy.yml` runs a deterministic provider-boundary check against the directories above. The guard is intentionally scoped to this workspace; it does not rewrite or block unrelated product workflows.
+Run from the repository root:
 
-The control plane remains design/development-only until staging resource isolation, authorization, cost controls, backup/restore, rollback and independent verification gates are satisfied.
+```bash
+python3 scripts/control-plane/check_engineering_contract.py --check
+python3 scripts/control-plane/check_engineering_contract.py --preflight --for-path canonical-control-plane/src/
+python3 scripts/control-plane/check_release_gates.py
+```
 
+The validator checks canonical governance files and prints SHA-256 receipts for the applicable contract chain. GitHub Actions runs the same checks and deterministic entrypoint tests.
 
-## Enforcement scope and limitations
+The release evaluator deliberately keeps production deployment disabled and release status BLOCKED until every required gate has verified evidence. Passing static checks is not deployment or runtime readiness.
 
-The initial CI guard is a deterministic denylist for the currently identified excluded providers: Vercel, Supabase and Convex. It is not yet a complete general-purpose allowlist for arbitrary third-party packages, URLs or services. The guard's passing result must not be interpreted as proof that every unknown provider is blocked. Before adding control-plane dependencies, review the provider inventory and extend the guard with explicit tests for the proposed dependency class. The workspace currently has no production application implementation; an empty scan is not evidence of runtime or deployment readiness.
+Branch protection and GitHub environment reviewer rules are repository settings, not source files. The workflow is not a mandatory merge gate until those repository settings require it.
 
+## Scope and limitations
 
-## Agent instruction and release enforcement
+The provider guard is scoped to this workspace. It is not a general-purpose allowlist for every third-party package, URL or service. Review the provider inventory and add explicit tests before adding dependencies.
 
-- `.github/copilot-instructions.md` requires repository and scoped instruction discovery before work.
-- `scripts/control-plane/check_agent_instructions.py --check` validates the canonical hierarchy and rejects known contradictory provider mandates.
-- `--preflight --for-path <path>` prints the complete applicable instruction chain with SHA-256 digests. CI captures this output before running the control-plane checks.
-- `--working-copy <path>` compares instruction-file hashes against the canonical checkout. Repeat the option for every local checkout that must be audited.
-- `--global-instructions <path>` checks the operator's global instruction file for the canonical platform and approval boundaries.
-- Termux drift command: `python3 scripts/control-plane/check_agent_instructions.py --check --working-copy "$HOME/A1OS" --working-copy "$HOME/A1OS_RESTORED" --global-instructions "$HOME/.codex/AGENTS.md"`.
-- `scripts/control-plane/check_release_gates.py --evaluate` fails closed until every required gate has verified evidence. The checked-in manifest deliberately keeps production deployment disabled and release BLOCKED.
-
-A GitHub Actions preflight proves that the CI runner loaded the applicable files; it does not, by itself, prove that every external agent runtime obeys them. Agent integrations must invoke the preflight before starting work and retain its output as execution evidence. Local Termux worktrees and the operator's global instruction file must be checked from the Termux host because GitHub cannot inspect files stored only on that device.
-
-Branch protection / required-check settings and GitHub environment reviewer rules are repository settings, not source files. The workflow check is not a mandatory merge gate until those repository settings require it.
-
-
-## Agent runtime enforcement
-
-GitHub Copilot CLI and cloud-agent sessions use `.github/hooks/a1os-instruction-guard.json`. The session-start hook injects the verified root and scoped instruction chains; the pre-tool hook revalidates policy before every tool call and denies execution on detected drift. The hook self-test runs in the Agent Instruction Integrity workflow.
-
-Local Codex CLI sessions use `.codex/hooks.json` and the shared guard. Codex loads project hooks only from a trusted project layer; the operator must review and trust the hook through `/hooks`. If that trust step is not completed or hooks are disabled, Codex is not automatically gated and the deterministic preflight must be run manually. Codex also documents that hook failures/timeouts and some specialized tool paths may not block execution. Treat this as a runtime guardrail, not a universal sandbox. Other external agent runtimes remain outside this enforcement boundary.
-
-
-Internal A1OS agent execution paths are also gated: the shared factory CLI, autonomous-agent operations initializer, AI-agent operating-layer initializer, and `core.A1Agent.process_task` run the same deterministic preflight before work or side effects. The central factory CLI gate covers all engine modules that delegate to it.
+The workspace remains design/development-only until staging isolation, authorization, cost controls, backup/restore, rollback and independent verification are evidenced. An empty source scan is not evidence of runtime or deployment readiness.

@@ -1,0 +1,56 @@
+name: Engineering Contract Integrity
+
+on:
+  pull_request:
+    paths:
+      - "ENGINEERING.md"
+      - "**/ENGINEERING.md"
+      - "scripts/control-plane/check_engineering_contract.py"
+      - "scripts/control-plane/check_release_gates.py"
+      - "canonical-control-plane/config/release-gates.json"
+      - ".github/workflows/engineering-contract-integrity.yml"
+      - "tools/a1os_factory/engine_runtime.py"
+      - "tools/a1os_factory/autonomous_agent_operations_runtime/agent_operations_engine.py"
+      - "tools/a1os_factory/ai_agent_operating_layer/ai_agent_operating_engine.py"
+      - "core/agent.py"
+      - "tests/test_engineering_preflight.py"
+  push:
+    branches: [main]
+    paths:
+      - "ENGINEERING.md"
+      - "**/ENGINEERING.md"
+      - "scripts/control-plane/check_engineering_contract.py"
+      - ".github/workflows/engineering-contract-integrity.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: engineering-contract-integrity-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  engineering-contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Validate canonical engineering contracts
+        run: python scripts/control-plane/check_engineering_contract.py --check
+      - name: Verify canonical control-plane preflight
+        run: python scripts/control-plane/check_engineering_contract.py --preflight --for-path canonical-control-plane/src/
+      - name: Test deterministic preflight entrypoints
+        run: python -m unittest discover -s tests -p "test_engineering_preflight.py"
+      - name: Validate fail-closed release gate manifest
+        run: python scripts/control-plane/check_release_gates.py
+      - name: Confirm production release remains blocked without evidence
+        run: |
+          set +e
+          python scripts/control-plane/check_release_gates.py --evaluate
+          code=$?
+          set -e
+          test "$code" -eq 2

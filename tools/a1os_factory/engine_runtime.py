@@ -73,10 +73,10 @@ class FactoryEngine:
         return plan
 
 
-def require_agent_preflight(target_path: str) -> None:
-    """Validate and print the A1OS instruction chain before agent/factory execution."""
+def require_engineering_preflight(target_path: str) -> None:
+    """Validate and print the A1OS engineering contract before agent/factory execution."""
     root = Path(__file__).resolve().parents[2]
-    checker = root / "scripts/control-plane/check_agent_instructions.py"
+    checker = root / "scripts/control-plane/check_engineering_contract.py"
     result = subprocess.run(
         [sys.executable, str(checker), "--root", str(root), "--preflight", "--for-path", target_path],
         cwd=root,
@@ -95,7 +95,7 @@ def require_agent_preflight(target_path: str) -> None:
 
 
 def cli(engine: FactoryEngine) -> None:
-    require_agent_preflight("tools/a1os_factory/")
+    require_engineering_preflight("tools/a1os_factory/")
     parser = argparse.ArgumentParser()
     parser.add_argument("product")
     parser.add_argument("--requirements", type=Path)
