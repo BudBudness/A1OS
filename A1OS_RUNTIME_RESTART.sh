@@ -1,25 +1,48 @@
 #!/data/data/com.termux/files/usr/bin/bash
-# A1OS managed runtime supervisor.
-# WU-12 entrypoint: delegates service restarts to canonical adapters.
-
+# Restart the services declared in the canonical A1OS service registry.
 set -Eeuo pipefail
 
-ROOT="$HOME/A1OS_RESTORED"
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REGISTRY="$ROOT/ops/services.json"
 
-CORE_ADAPTER="$ROOT/ops/adapters/restart-core.sh"
-PLATFORM_ADAPTER="$ROOT/ops/adapters/restart-platform-api.sh"
+[ -r "$REGISTRY" ] || {
+    echo "ERROR: service registry missing: $REGISTRY" >&2
+    exit 1
+}
 
-for adapter in "$CORE_ADAPTER" "$PLATFORM_ADAPTER"; do
-    if [ ! -x "$adapter" ]; then
-        echo "ERROR: missing or non-executable runtime adapter: $adapter" >&2
+mapfile -t ADAPTERS < <(
+    python3 - "$REGISTRY" <<'PY'
+import json
+import sys
+
+with open(sys.argv[1], encoding="utf-8") as handle:
+    registry = json.load(handle)
+
+services = sorted(
+    registry.get("services", []),
+    key=lambda service: service.get("boot_order", 999),
+)
+for service in services:
+    if service.get("type") == "observer":
+        continue
+    for adapter in service.get("adapter", []):
+        print(adapter)
+PY
+)
+
+[ "${#ADAPTERS[@]}" -gt 0 ] || {
+    echo "ERROR: no managed service adapters are registered" >&2
+    exit 1
+}
+
+for adapter in "${ADAPTERS[@]}"; do
+    path="$ROOT/$adapter"
+    [ -x "$path" ] || {
+        echo "ERROR: missing or non-executable service adapter: $path" >&2
         exit 1
-    fi
+    }
+    echo "A1OS runtime supervisor: executing $adapter"
+    "$path"
 done
-
-echo "A1OS runtime supervisor: restarting core"
-"$CORE_ADAPTER"
-
-echo "A1OS runtime supervisor: restarting platform-api"
-"$PLATFORM_ADAPTER"
 
 echo "A1OS runtime supervisor: restart sequence complete"
