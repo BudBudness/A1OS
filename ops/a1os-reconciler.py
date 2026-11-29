@@ -16,6 +16,8 @@ PRIVATE_ROOT = ROOT / ".private"
 if str(PRIVATE_ROOT) not in sys.path:
     sys.path.insert(0, str(PRIVATE_ROOT))
 
+from core.execution.v2.security.sandbox import Sandbox
+
 REGISTRY = ROOT / "ops/services.json"
 STATUS_FILE = ROOT / "state/reconciler-status.json"
 LOG_FILE = ROOT / "logs/reconciler.log"
@@ -51,8 +53,6 @@ def run_adapter(service: dict) -> str:
     token = os.environ.get("A1OS_RECONCILER_APPROVAL_TOKEN")
     if not token:
         return "adapter-blocked"
-
-    from core.execution.v2.security.sandbox import Sandbox
 
     try:
         result = asyncio.run(
