@@ -23,7 +23,7 @@ A1OS combines a shared platform core with independently accessible domain experi
 
 1. **Independent ownership:** One platform and business with unified governance. Domains are product areas, not separate subsidiaries.
 2. **Build core once; extend by domain:** Shared capabilities are implemented once and exposed through explicit domain contracts.
-3. **Folders and deterministic workflows over agents:** Modules, policies, workflows and contracts are authoritative. AI interprets, analyses and assists; it does not become the execution architecture.
+3. **Agents over folders:** Agents are first-class participants in planning, research, engineering and operations. Orchestration is governed by explicit agent contracts, bounded capabilities, deterministic workflows, independent verification and approval gates. Repository folders organize implementation; they do not define the orchestration model.
 4. **Provider independence:** No single model, AI provider, agent, device or infrastructure vendor owns the platform.
 5. **Governance by design:** Identity, permissions, policy, approvals, audit and data boundaries are foundational.
 6. **User ownership and portability:** Users can export their information in documented formats, subject to lawful retention and security controls.
