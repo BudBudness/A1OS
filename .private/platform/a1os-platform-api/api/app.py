@@ -11,6 +11,7 @@ from typing import Optional
 
 from a1os_platform.security.passwords import hash_password as _hash_password, verify_password as _verify_password
 from a1os_platform.http.pagination import page_params as _page_params, pagination_sql as _pagination_sql
+from a1os_platform.storage.sqlite import connect as _connect_sqlite
 
 from fastapi.responses import FileResponse
 from a1os_production_boundary import principal as a1os_principal, require as a1os_require, tenant_id as a1os_tenant_id, actor as a1os_actor, money as a1os_money, audit as a1os_audit, migrate as a1os_boundary_migrate
@@ -46,10 +47,7 @@ DB_PATH = Path(
 # ============================================================
 
 def db():
-    conn = sqlite3.connect(DB_PATH, timeout=30.0, isolation_level=None)
-    conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA foreign_keys=ON")
-    return conn
+    return _connect_sqlite(DB_PATH)
 
 
 def _init_db():
