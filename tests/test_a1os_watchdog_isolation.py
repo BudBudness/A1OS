@@ -127,7 +127,7 @@ def test_watchdog_lock_prevents_overlapping_reconciliation(tmp_path):
 
         fcntl.flock(held_lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
         result = subprocess.run(
-            [str(watchdog)],
+            ["bash", str(watchdog)],
             cwd=runtime_root,
             env=env,
             capture_output=True,
