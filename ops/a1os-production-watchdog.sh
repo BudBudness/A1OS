@@ -11,6 +11,10 @@ export A1OS_ROOT="$ROOT"
 LOG="$ROOT/logs/production-watchdog.log"
 LOCK="$ROOT/.locks/production-watchdog.lock"
 NTFY_TOPIC_FILE="$HOME/.a1os/ntfy.topic"
+# Pass only the protected file path to the reconciler. The secret loader validates
+# ownership/permissions and the reconciler strips token material from child env.
+RECONCILER_APPROVAL_FILE="${A1OS_RECONCILER_APPROVAL_FILE:-$HOME/.config/a1os/reconciler-approval.env}"
+export A1OS_RECONCILER_APPROVAL_FILE="$RECONCILER_APPROVAL_FILE"
 PLATFORM_DB="$ROOT/runtime/a1os-platform-api/deployments/a1os-platform/data/a1os-platform.db"
 LOGGING_FAILED=0
 NOTIFICATION_FAILED=0
