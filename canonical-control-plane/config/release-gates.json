@@ -137,6 +137,11 @@
       "id": "platform_api_launcher_safety_contract",
       "status": "ci_verified",
       "evidence": "2026-11-30: PR #65 CI run 764 passed shell syntax checks and static ownership assertions: platform API adapter refuses unverified port owners, uses no pkill/force-kill, and launches only from the executing checkout."
+    },
+    {
+      "id": "cloudflare_d1_queue_live_staging_acceptance",
+      "status": "verified",
+      "evidence": "2026-11-30: staging-only deployment workflow run 46510811437 passed Cloudflare D1 live enqueue/persistence/idempotency/claim/completion/retry/terminal-failure/scoped stale recovery, Python DurableQueue remote client lifecycle (enqueue/persist/claim/single-claim/complete/readback), D1/auth binding checks, workers.dev health, and private preview URL gate. Production was not deployed."
     }
   ]
 }
