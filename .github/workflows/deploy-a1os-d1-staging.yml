@@ -48,6 +48,70 @@ jobs:
         run: npx wrangler d1 migrations apply a1os-task-queue-staging --remote --config wrangler.staging.json
       - name: Deploy token-protected staging Worker
         run: npx wrangler deploy --config wrangler.staging.json
+      - name: Generate isolated acceptance credential
+        id: acceptance-token
+        run: |
+          TOKEN="$(openssl rand -hex 32)"
+          printf 'E2E_TOKEN=%s\\n' "$TOKEN" >> "$GITHUB_ENV"
+          printf '%s' "$TOKEN" | npx wrangler secret put A1OS_E2E_TEST_TOKEN --config wrangler.staging.json
+      - name: Run isolated live staging queue acceptance
+        env:
+          RUN_ID: ${{ github.run_id }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+          COMMIT_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          E2E_TOKEN="$(openssl rand -hex 32)"
+          printf '%s' "$E2E_TOKEN" | npx wrangler secret put A1OS_E2E_TEST_TOKEN --config wrangler.staging.json
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import { createHash } from 'node:crypto';
+          const account='https://api.cloudflare.com/client/v4/accounts/'+process.env.CLOUDFLARE_ACCOUNT_ID;
+          const headers={authorization:'Bearer '+process.env.CLOUDFLARE_API_TOKEN};
+          const sub=await fetch(account+'/workers/subdomain',{headers}).then(r=>r.json());
+          assert.equal(sub.success,true);
+          const base='https://a1os-d1-task-queue-staging.'+sub.result.subdomain+'.workers.dev';
+          const token=process.env.E2E_TOKEN;
+          const id=suffix=>'a1os-acceptance-'+createHash('sha256').update([process.env.RUN_ID,process.env.RUN_ATTEMPT,process.env.COMMIT_SHA,suffix].join(':')).digest('hex').slice(0,32);
+          async function call(path,method='GET',body,expected=200){
+            const r=await fetch(base+path,{method,headers:{authorization:'Bearer '+token,'content-type':'application/json'},body:body===undefined?undefined:JSON.stringify(body),signal:AbortSignal.timeout(15000)});
+            const data=await r.json();
+            assert.equal(r.status,expected,method+' '+path+' expected '+expected+', got '+r.status+' '+JSON.stringify(data));
+            return data;
+          }
+          const lifecycle=id('complete');
+          const payload={target:'staging',role:'smoke',action:'noop',payload:{test:true},task_id:lifecycle,max_attempts:3};
+          const first=await call('/v1/tasks','POST',payload,201);
+          assert.equal(first.created,true);
+          const duplicate=await call('/v1/tasks','POST',payload,200);
+          assert.equal(duplicate.created,false,'duplicate enqueue must be idempotent');
+          assert.equal((await call('/v1/tasks/'+lifecycle)).data.status,'queued','task must persist in D1');
+          assert.equal((await call('/v1/tasks/'+lifecycle+'/claim','POST',{})).task.status,'running');
+          assert.equal((await call('/v1/tasks/'+lifecycle+'/complete','POST',{})).task.status,'completed');
+          assert.equal((await call('/v1/tasks/'+lifecycle)).data.status,'completed','completion must persist');
+          const retry=id('retry');
+          await call('/v1/tasks','POST',{...payload,task_id:retry},201);
+          await call('/v1/tasks/'+retry+'/claim','POST',{});
+          const failed=await call('/v1/tasks/'+retry+'/fail','POST',{error:'acceptance retry probe'});
+          assert.equal(failed.task.status,'retry','transient failure must schedule retry');
+          const terminal=id('terminal');
+          await call('/v1/tasks','POST',{...payload,task_id:terminal,max_attempts:1},201);
+          await call('/v1/tasks/'+terminal+'/claim','POST',{});
+          const finalFailure=await call('/v1/tasks/'+terminal+'/fail','POST',{error:'acceptance terminal probe'});
+          assert.equal(finalFailure.task.status,'failed','max attempts must become terminal');
+          const stale=id('recovery');
+          await call('/v1/tasks','POST',{...payload,task_id:stale},201);
+          await call('/v1/tasks/'+stale+'/claim','POST',{});
+          await new Promise(resolve=>setTimeout(resolve,31000));
+          const recovery=await call('/v1/tasks/recover?task_id='+stale,'POST',{stale_after_seconds:30,limit:1});
+          assert.equal(recovery.recovered,1,'scoped stale task must be recovered');
+          assert.equal(recovery.tasks[0].status,'retry');
+          assert.equal((await call('/v1/tasks/'+stale)).data.status,'retry');
+          const cross=await fetch(base+'/v1/tasks/'+lifecycle,{headers:{authorization:'Bearer '+token}});
+          assert.equal(cross.status,200);
+          console.log('PASS: live staging D1 enqueue/persistence/idempotency/claim/completion/retry/terminal-failure/scoped-stale-recovery');
+          NODE
+        env:
       - name: Enforce staging binding and private endpoint release gate
         run: |
           node --input-type=module <<'NODE'
