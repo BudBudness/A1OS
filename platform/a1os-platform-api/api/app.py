@@ -55,7 +55,7 @@ def _init_db():
     org = conn.execute("SELECT id FROM organizations LIMIT 1").fetchone()
     if org is None:
         admin_email = os.getenv("A1OS_PLATFORM_ADMIN_EMAIL", "admin@a1os.io")
-        secret_path = pathlib.Path.home() / ".a1os" / "platform-admin-password"
+        secret_path = Path.home() / ".a1os" / "platform-admin-password"
         if not secret_path.exists():
             raise RuntimeError(
                 "Platform admin bootstrap secret is missing: "
@@ -70,6 +70,7 @@ def _init_db():
             INSERT INTO organizations (code, name, industry)
             VALUES (?, ?, ?)
             """,
+            ("ICR", "A1OS Control Plane", "platform"),
         )
         org_id = conn.execute(
             "SELECT id FROM organizations WHERE code = 'ICR'"
@@ -114,7 +115,7 @@ def _verify_password(password: str, stored: str) -> bool:
 
 A1OS_RUNTIME_ENV = os.getenv("A1OS_RUNTIME_ENV", "development")
 A1OS_SERVICE_NAME = os.getenv("A1OS_SERVICE_NAME", "a1os-platform-api")
-A1OS_READINESS_DB = os.getenv("A1OS_READINESS_DB", '/data/data/com.termux/files/home/A1OS_RESTORED/runtime/a1os-platform-api/deployments/a1os-platform/data/a1os-platform.db')
+A1OS_READINESS_DB = os.getenv("A1OS_READINESS_DB", str(DB_PATH))
 A1OS_COOKIE_SECURE = os.getenv("A1OS_COOKIE_SECURE", "false").lower() in ("1", "true", "yes", "on")
 
 _LOGIN_ATTEMPTS = {}
