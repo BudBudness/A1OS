@@ -112,6 +112,14 @@ jobs:
           assert.equal(cross.status,200);
           console.log('PASS: live staging D1 enqueue/persistence/idempotency/claim/completion/retry/terminal-failure/scoped-stale-recovery');
           NODE
+      - name: Verify Python DurableQueue client against live staging Worker
+        working-directory: .
+        env:
+          A1OS_TASK_QUEUE_URL: https://a1os-d1-task-queue-staging.eddiebillions85.workers.dev
+          A1OS_TASK_QUEUE_TOKEN: ${{ env.E2E_TOKEN }}
+        run: |
+          python -m pip install --disable-pip-version-check httpx
+          python scripts/verify_cloudflare_queue_e2e.py
       - name: Enforce staging binding and private endpoint release gate
         run: |
           node --input-type=module <<'NODE'
