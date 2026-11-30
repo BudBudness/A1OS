@@ -62,6 +62,76 @@
       "id": "protected_environment_reviewers",
       "status": "unverified",
       "evidence": null
+    },
+    {
+      "id": "static_runtime_root_resolution_contract",
+      "status": "ci_verified",
+      "evidence": "2026-11-30: PR #65 CI run 759 passed the root-resolution regression suite and the full repository test suite. Tests use temporary checkout fixtures; no live runtime root was changed."
+    },
+    {
+      "id": "execution_secret_file_loader_contract",
+      "status": "ci_verified",
+      "evidence": "2026-11-30: PR #65 CI run 759 passed secret-file validation tests for protected permissions, malformed values, missing values and environment precedence. Synthetic secrets only; no production secret was accessed."
+    },
+    {
+      "id": "core_launcher_port_guard_contract",
+      "status": "ci_verified",
+      "evidence": "2026-11-30: PR #65 CI run 759 passed isolated core-launcher tests covering occupied ports, free ports and refusal to stop unverified port owners. No live launcher was invoked."
+    },
+    {
+      "id": "read_only_runtime_probe_contract",
+      "status": "ci_verified",
+      "evidence": "2026-11-30: PR #65 CI run 759 passed loopback probe contract tests; TCP reachability and HTTP health are reported separately without claiming process ownership. No live services were contacted."
+    },
+    {
+      "id": "platform_runtime_comparison_tool_contract",
+      "status": "ci_verified",
+      "evidence": "2026-11-30: PR #65 CI run 759 passed static platform route/schema/launcher/database-path comparison tests. Static comparison does not establish live runtime compatibility."
+    },
+    {
+      "id": "reconciler_approval_token_contract",
+      "status": "ci_verified",
+      "evidence": "2026-11-30: PR #65 CI run 759 passed tests proving adapters are blocked without a protected approval token, execute only with a synthetic protected token, and do not inherit token material."
+    },
+    {
+      "id": "isolated_watchdog_contract",
+      "status": "ci_verified",
+      "evidence": "2026-11-30: PR #65 CI run 759 passed watchdog tests using temporary checkout fixtures and stubbed external commands; the actual reconciler runs in the isolated fixture. No live network or services were changed."
+    },
+    {
+      "id": "platform_api_bootstrap_secret_contract",
+      "status": "ci_verified",
+      "evidence": "2026-11-30: PR #65 CI run 759 passed tests for first-organization/admin bootstrap, protected bootstrap secret permissions, and readiness database selection. Synthetic secret and temporary SQLite database only."
+    },
+    {
+      "id": "full_repository_test_suite",
+      "status": "ci_verified",
+      "evidence": "2026-11-30: PR #65 CI run 759 completed successfully: 127 passed, 5 warnings; repository compileall passed."
+    },
+    {
+      "id": "cloudflare_d1_queue_contract",
+      "status": "ci_verified",
+      "evidence": "2026-11-30: PR #65 CI run 759 completed the Cloudflare D1 task queue validator successfully."
+    },
+    {
+      "id": "runtime_service_ownership",
+      "status": "unverified",
+      "evidence": "No live service ownership inspection was performed. Port 3011 owner and 3013 checkout/PID ownership remain unresolved."
+    },
+    {
+      "id": "platform_api_checkout_compatibility",
+      "status": "unverified",
+      "evidence": "Static comparison only. Live route, schema, database, backup/restore and rollback compatibility remain unverified."
+    },
+    {
+      "id": "watchdog_schedule_reconciliation",
+      "status": "unverified",
+      "evidence": "Termux cron/runit scheduling state was not inspected or modified."
+    },
+    {
+      "id": "reconciler_approval_token_delivery",
+      "status": "unverified",
+      "evidence": null
     }
   ]
 }
