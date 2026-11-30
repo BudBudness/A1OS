@@ -91,7 +91,7 @@
     {
       "id": "isolated_watchdog_contract",
       "status": "verified",
-      "evidence": "2026-11-25: tests/test_a1os_watchdog_isolation.py (3 passed) in a temporary checkout with stubbed curl, runit, sqlite3, and reconciler; covers healthy checks, public failure notification, and non-overlapping flock behavior without real network or services."
+      "evidence": "2026-11-30: CI run 753 (145 passed) executes the production watchdog against a temporary restored-runtime fixture and invokes the real reconciler from a separate canonical A1OS fixture checkout. All HTTP, notification, runit, SQLite and filesystem effects are isolated; the test verifies the reconciler status artifact and watchdog lock without contacting real services."
     },
     {
       "id": "security_and_provider_boundary",
@@ -136,12 +136,17 @@
     {
       "id": "canonical_provider_boundary",
       "status": "ci_verified",
-      "evidence": "PR #64 head 21275b8ba687a65fd985e6b5ecd21aa849e9dfc0; provider-boundary workflow run 54 succeeded."
+      "evidence": "PR #64 head 5e496fc7c86b27540c1ac015bb0be8d1828da9d2; provider-boundary workflow run 56 succeeded."
     },
     {
       "id": "full_repository_test_suite",
       "status": "ci_verified",
-      "evidence": "PR #64 head 21275b8ba687a65fd985e6b5ecd21aa849e9dfc0; CI run 751 completed successfully: 145 passed, 3 warnings; compileall passed."
+      "evidence": "PR #64 head 5e496fc7c86b27540c1ac015bb0be8d1828da9d2; CI run 753 completed successfully: 145 passed, 3 warnings; compileall passed."
+    },
+    {
+      "id": "platform_api_bootstrap_secret_contract",
+      "status": "ci_verified",
+      "evidence": "2026-11-30: CI run 753 verifies first-organization/admin bootstrap with a protected synthetic secret and rejects group/world-readable bootstrap secret permissions. No production secret or database was accessed."
     }
   ]
 }
