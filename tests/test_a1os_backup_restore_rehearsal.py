@@ -29,6 +29,8 @@ def test_rehearsal_restores_into_isolated_database_and_preserves_source(tmp_path
     assert evidence["source_modified"] is False
     assert evidence["source_logical_sha256"] == evidence["backup_logical_sha256"]
     assert evidence["source_logical_sha256"] == evidence["restored_logical_sha256"]
+    assert evidence["source_logical_sha256"] == evidence["rollback_logical_sha256"]
+    assert evidence["rollback_rehearsal"] == "PASS"
     assert Path(evidence["backup_file"]).is_file()
     assert Path(evidence["evidence_file"]).is_file()
     assert source.read_bytes() == before
