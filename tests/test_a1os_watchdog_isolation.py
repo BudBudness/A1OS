@@ -44,7 +44,8 @@ def prepare_watchdog_fixture(tmp_path: Path, *, fail_public: bool = False):
     db_path.touch()
     topic_file.parent.mkdir(parents=True)
     topic_file.write_text("fixture-only-topic\n", encoding="utf-8")
-    reconciler = temp_path / "ops" / "a1os-reconciler.py"
+    reconciler = home / "A1OS" / "ops" / "a1os-reconciler.py"
+    reconciler.parent.mkdir(parents=True, exist_ok=True)
     reconciler.write_text("print('PASS service=fixture')\n", encoding="utf-8")
     reconciler.chmod(0o700)
 
