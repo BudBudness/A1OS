@@ -59,8 +59,14 @@ def rehearse(source: Path, backup_dir: Path) -> dict:
             backup_db.backup(restored_db)
             verify_database(restored_db)
             restored_digest = logical_digest(restored_db)
-        if restored_digest != source_digest:
-            raise RuntimeError("restored logical-content digest differs from source")
+            # Simulate a failed release against the isolated restore target only.
+            restored_db.execute("CREATE TABLE __a1os_rollback_probe (id INTEGER PRIMARY KEY)")
+            restored_db.commit()
+            backup_db.backup(restored_db)
+            verify_database(restored_db)
+            rollback_digest = logical_digest(restored_db)
+        if restored_digest != source_digest or rollback_digest != source_digest:
+            raise RuntimeError("restore/rollback logical-content digest differs from source")
 
     evidence = {
         "result": "PASS",
@@ -70,6 +76,8 @@ def rehearse(source: Path, backup_dir: Path) -> dict:
         "source_logical_sha256": source_digest,
         "backup_logical_sha256": backup_digest,
         "restored_logical_sha256": restored_digest,
+        "rollback_logical_sha256": rollback_digest,
+        "rollback_rehearsal": "PASS",
         "source_modified": False,
         "restore_target": "temporary-isolated-database",
         "verified_at_utc": datetime.datetime.now(datetime.UTC).isoformat(),
