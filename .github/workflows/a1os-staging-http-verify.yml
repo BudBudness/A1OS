@@ -17,38 +17,48 @@ jobs:
       CLOUDFLARE_ACCOUNT_ID: d9be8d8a7f91cb703d7c6210ef413c6a
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
     steps:
-      - name: Require staging credentials
-        run: test -n "$CLOUDFLARE_API_TOKEN"
-      - name: Enable staging endpoint temporarily
-        run: |
-          curl --fail-with-body -sS -X POST \
-            "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/a1os-d1-task-queue-staging/subdomain" \
-            -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
-            -H "Content-Type: application/json" \
-            --data '{"enabled":true,"previews_enabled":false}'
-      - name: Check deployed HTTP health and unauthorized access
+      - name: Verify staging endpoint configuration without changing it
         run: |
           node --input-type=module <<'NODE'
           import assert from 'node:assert/strict';
-          const base='https://a1os-d1-task-queue-staging.eddiebillions85.workers.dev';
+          const headers={authorization:'Bearer '+process.env.CLOUDFLARE_API_TOKEN};
+          assert.ok(process.env.CLOUDFLARE_API_TOKEN,'Cloudflare staging credential is required');
+          const api='https://api.cloudflare.com/client/v4/accounts/'+process.env.CLOUDFLARE_ACCOUNT_ID;
+          const get=async path=>{
+            const response=await fetch(api+path,{headers,signal:AbortSignal.timeout(15000)});
+            assert.equal(response.status,200,'Cloudflare API '+path);
+            const body=await response.json();
+            assert.equal(body.success,true,'Cloudflare API success '+path);
+            return body.result;
+          };
+          const [settings,account]=await Promise.all([
+            get('/workers/scripts/a1os-d1-task-queue-staging/subdomain'),
+            get('/workers/subdomain')
+          ]);
+          assert.equal(settings.enabled,true,'staging workers.dev endpoint must remain enabled');
+          assert.equal(settings.previews_enabled,false,'staging preview URLs must remain disabled');
+          assert.ok(typeof account.subdomain==='string'&&account.subdomain.length>0,'account workers.dev hostname must be configured');
+          const host='a1os-d1-task-queue-staging.'+account.subdomain+'.workers.dev';
+          const endpoint='https://'+host;
+          const dns=await fetch('https://cloudflare-dns.com/dns-query?name='+encodeURIComponent(host)+'&type=A',{headers:{accept:'application/dns-json'},signal:AbortSignal.timeout(15000)});
+          assert.equal(dns.status,200,'Cloudflare public DNS-over-HTTPS response');
+          const dnsBody=await dns.json();
+          assert.ok((dnsBody.Answer??[]).some(record=>record.type===1||record.type===28),'staging hostname must resolve in public DNS');
           let health;
-          for(let i=0;i<20;i++){
-            try {health=await fetch(base+'/health');if(health.status===200)break;}catch{}
-            await new Promise(r=>setTimeout(r,1000));
+          let lastError;
+          for(let attempt=1;attempt<=15;attempt++){
+            try{
+              health=await fetch(endpoint+'/health',{signal:AbortSignal.timeout(10000)});
+              if(health.status===200)break;
+              lastError=new Error('HTTP '+health.status);
+            }catch(error){lastError=error;}
+            await new Promise(resolve=>setTimeout(resolve,2000));
           }
-          assert.equal(health?.status,200);
-          assert.equal((await health.json()).ok,true);
-          const unauthorized=await fetch(base+'/v1/tasks/pending');
-          const unauthorizedBody=await unauthorized.text();
-          console.log('Unauthenticated /v1/tasks/pending:',JSON.stringify({status:unauthorized.status,body:unauthorizedBody.slice(0,400),server:unauthorized.headers.get('server'),contentType:unauthorized.headers.get('content-type')}));
-          assert.equal(unauthorized.status,401,'deployed /v1 route must reject unauthenticated requests');
-          console.log('PASS: deployed staging health and unauthorized access rejection');
+          assert.equal(health?.status,200,'live staging health endpoint: '+String(lastError??''));
+          const payload=await health.json();
+          assert.equal(payload.ok,true);
+          assert.equal(payload.service,'a1os-d1-task-queue');
+          const unauthorized=await fetch(endpoint+'/v1/tasks/pending',{signal:AbortSignal.timeout(10000)});
+          assert.equal(unauthorized.status,401,'queue API must reject unauthenticated requests');
+          console.log('PASS: public DNS, live HTTP health, protected API, enabled staging URL: '+endpoint+'/health');
           NODE
-      - name: Disable staging endpoint
-        if: always()
-        run: |
-          curl --fail-with-body -sS -X POST \
-            "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/a1os-d1-task-queue-staging/subdomain" \
-            -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
-            -H "Content-Type: application/json" \
-            --data '{"enabled":false,"previews_enabled":false}'
