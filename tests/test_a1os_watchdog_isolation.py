@@ -38,6 +38,7 @@ def prepare_watchdog_fixture(tmp_path: Path, *, fail_public: bool = False):
     )
     watchdog_copy.write_text(source, encoding="utf-8")
     watchdog_copy.chmod(0o700)
+    assert watchdog_copy.is_file()
 
     log_dir.mkdir(parents=True)
     db_path.parent.mkdir(parents=True)
