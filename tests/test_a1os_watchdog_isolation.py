@@ -47,6 +47,10 @@ def prepare_watchdog_fixture(tmp_path: Path, *, fail_public: bool = False):
     db_path.touch()
     topic_file.parent.mkdir(parents=True)
     topic_file.write_text("fixture-only-topic\n", encoding="utf-8")
+    approval_file = home / ".config" / "a1os" / "reconciler-approval.env"
+    approval_file.parent.mkdir(parents=True, mode=0o700)
+    approval_file.write_text("A1OS_RECONCILER_APPROVAL_TOKEN=fixture-only-token\n", encoding="utf-8")
+    approval_file.chmod(0o600)
     canonical_root = temp_path
     (canonical_root / ".git").mkdir(parents=True)
     canonical_ops = canonical_root / "ops"
@@ -76,6 +80,10 @@ def prepare_watchdog_fixture(tmp_path: Path, *, fail_public: bool = False):
         shutil.copy2(ROOT / "scripts" / "control-plane" / helper, destination)
     env_root = str(canonical_root)
 
+    write_executable(
+        bin_dir / "python3",
+        '#!/bin/sh\nprintf "APPROVAL_FILE=%s\\n" "$A1OS_RECONCILER_APPROVAL_FILE" >> "$MOCK_CALL_LOG"\nprintf "PASS service=fixture observer-only\\n"\n',
+    )
     write_executable(
         bin_dir / "timeout",
         "#!/bin/sh\nshift\nexec \"$@\"\n",
@@ -133,6 +141,7 @@ def test_watchdog_isolated_health_and_alert_paths(tmp_path, fail_public):
     )
     calls = call_log.read_text(encoding="utf-8").splitlines()
     assert "local-platform-health" in watchdog_log
+    assert f"APPROVAL_FILE={env['HOME']}/.config/a1os/reconciler-approval.env" in calls
     assert "PRAGMA integrity_check" not in watchdog_log
     assert any("little-oaks.pyongcity.org" in call for call in calls)
     if fail_public:
