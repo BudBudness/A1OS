@@ -3,6 +3,7 @@ import json
 import os
 import secrets
 import sqlite3
+import stat
 import time
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
@@ -47,48 +48,61 @@ def db():
 def _init_db():
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
     conn = db()
-    schema = SCHEMA_PATH.read_text()
-    conn.executescript(schema)
-    conn.commit()
-
-    org = conn.execute("SELECT id FROM organizations LIMIT 1").fetchone()
-    if org is None:
-        admin_email = os.getenv("A1OS_PLATFORM_ADMIN_EMAIL", "admin@a1os.io")
-        secret_path = pathlib.Path.home() / ".a1os" / "platform-admin-password"
-        if not secret_path.exists():
-            raise RuntimeError(
-                "Platform admin bootstrap secret is missing: "
-                f"{secret_path}"
-            )
-
-        admin_password = secret_path.read_text().strip()
-        if not admin_password:
-            raise RuntimeError("Platform admin bootstrap secret is empty")
-        conn.execute(
-            """
-            INSERT INTO organizations (code, name, industry)
-            VALUES (?, ?, ?)
-            """,
-        )
-        org_id = conn.execute(
-            "SELECT id FROM organizations WHERE code = 'ICR'"
-        ).fetchone()["id"]
-        conn.execute(
-            """
-            INSERT INTO users
-            (organization_id, email, full_name, password_hash, role)
-            VALUES (?, ?, ?, ?, ?)
-            """,
-            (
-                org_id,
-                admin_email,
-                "A1OS Platform Administrator",
-                _hash_password(admin_password),
-                "super_admin",
-            ),
-        )
+    try:
+        schema = SCHEMA_PATH.read_text(encoding="utf-8")
+        conn.executescript(schema)
         conn.commit()
-    conn.close()
+
+        org = conn.execute("SELECT id FROM organizations LIMIT 1").fetchone()
+        if org is None:
+            admin_email = os.getenv("A1OS_PLATFORM_ADMIN_EMAIL", "admin@a1os.io")
+            secret_path = Path.home() / ".a1os" / "platform-admin-password"
+            if secret_path.parent.is_symlink() or secret_path.is_symlink():
+                raise RuntimeError("Platform admin bootstrap secret path is unsafe")
+            try:
+                secret_info = secret_path.lstat()
+                secret_directory_info = secret_path.parent.stat()
+            except OSError:
+                raise RuntimeError("Platform admin bootstrap secret is unavailable") from None
+            if (
+                not stat.S_ISREG(secret_info.st_mode)
+                or not stat.S_ISDIR(secret_directory_info.st_mode)
+                or stat.S_IMODE(secret_info.st_mode) & 0o077
+                or stat.S_IMODE(secret_directory_info.st_mode) & 0o077
+                or secret_info.st_uid != secret_directory_info.st_uid
+            ):
+                raise RuntimeError("Platform admin bootstrap secret permissions are unsafe")
+
+            admin_password = secret_path.read_text(encoding="utf-8").strip()
+            if not admin_password:
+                raise RuntimeError("Platform admin bootstrap secret is empty")
+            conn.execute(
+                """
+                INSERT INTO organizations (code, name, industry)
+                VALUES (?, ?, ?)
+                """,
+                ("ICR", "A1OS Control Plane", "platform"),
+            )
+            org_id = conn.execute(
+                "SELECT id FROM organizations WHERE code = 'ICR'"
+            ).fetchone()["id"]
+            conn.execute(
+                """
+                INSERT INTO users
+                (organization_id, email, full_name, password_hash, role)
+                VALUES (?, ?, ?, ?, ?)
+                """,
+                (
+                    org_id,
+                    admin_email,
+                    "A1OS Platform Administrator",
+                    _hash_password(admin_password),
+                    "super_admin",
+                ),
+            )
+            conn.commit()
+    finally:
+        conn.close()
 
 
 # ============================================================
@@ -127,7 +141,7 @@ def _verify_password(password: str, stored: str) -> bool:
 
 A1OS_RUNTIME_ENV = os.getenv("A1OS_RUNTIME_ENV", "development")
 A1OS_SERVICE_NAME = os.getenv("A1OS_SERVICE_NAME", "a1os-platform-api")
-A1OS_READINESS_DB = os.getenv("A1OS_READINESS_DB", '/data/data/com.termux/files/home/A1OS_RESTORED/runtime/a1os-platform-api/deployments/a1os-platform/data/a1os-platform.db')
+A1OS_READINESS_DB = os.getenv("A1OS_READINESS_DB", str(DB_PATH))
 A1OS_COOKIE_SECURE = os.getenv("A1OS_COOKIE_SECURE", "false").lower() in ("1", "true", "yes", "on")
 
 _LOGIN_ATTEMPTS = {}

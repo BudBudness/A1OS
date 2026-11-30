@@ -18,6 +18,21 @@ REQUIRED = {
     "release_approval",
     "branch_protection_required_checks",
     "protected_environment_reviewers",
+    "static_runtime_root_resolution_contract",
+    "execution_secret_file_loader_contract",
+    "core_launcher_port_guard_contract",
+    "read_only_runtime_probe_contract",
+    "platform_runtime_comparison_tool_contract",
+    "reconciler_approval_token_contract",
+    "isolated_watchdog_contract",
+    "platform_api_bootstrap_secret_contract",
+    "full_repository_test_suite",
+    "cloudflare_d1_queue_contract",
+    "runtime_service_ownership",
+    "platform_api_checkout_compatibility",
+    "watchdog_schedule_reconciliation",
+    "reconciler_approval_token_delivery",
+    "platform_api_launcher_safety_contract",
 }
 ACCEPTED = {"verified", "ci_verified"}
 
