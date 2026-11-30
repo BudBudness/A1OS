@@ -68,5 +68,30 @@ jobs:
           const subdomain=await get('/subdomain');
           assert.equal(subdomain.enabled,true,'staging workers.dev must remain enabled for authenticated E2E');
           assert.equal(subdomain.previews_enabled,false,'staging preview URLs must remain disabled');
-          console.log('PASS: correct staging D1, authentication secret, authenticated endpoint enabled');
+          const accountRoot='https://api.cloudflare.com/client/v4/accounts/'+process.env.CLOUDFLARE_ACCOUNT_ID+'/workers/subdomain';
+          const accountResponse=await fetch(accountRoot,{headers,signal:AbortSignal.timeout(15000)});
+          assert.equal(accountResponse.status,200,'Cloudflare account workers.dev subdomain');
+          const accountBody=await accountResponse.json();
+          assert.equal(accountBody.success,true,'Cloudflare account subdomain API success');
+          const accountSubdomain=accountBody.result?.subdomain;
+          assert.ok(typeof accountSubdomain==='string'&&accountSubdomain.length>0,'account workers.dev subdomain is configured');
+          const endpoint='https://a1os-d1-task-queue-staging.'+accountSubdomain+'.workers.dev/health';
+          let health;
+          let lastError;
+          for(let attempt=1;attempt<=12;attempt++){
+            try{
+              const response=await fetch(endpoint,{signal:AbortSignal.timeout(10000)});
+              if(response.status===200){
+                const payload=await response.json();
+                assert.equal(payload.ok,true,'staging health response');
+                assert.equal(payload.service,'a1os-d1-task-queue','staging service identity');
+                health=true;
+                break;
+              }
+              lastError=new Error('HTTP '+response.status);
+            }catch(error){lastError=error;}
+            await new Promise(resolve=>setTimeout(resolve,5000));
+          }
+          assert.equal(health,true,'staging health endpoint reachable: '+endpoint+'; '+String(lastError??''));
+          console.log('PASS: staging D1, auth secret, workers.dev URL, and live /health endpoint verified: '+endpoint);
           NODE
