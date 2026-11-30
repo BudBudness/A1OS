@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "approved_platforms": [
+    "cloudflare",
+    "github",
+    "termux"
+  ],
+  "scope": "canonical-control-plane",
+  "policy": "deny-recognized-unapproved-provider-sdks-hostnames-and-deployment-targets",
+  "fail_closed": true
+}
