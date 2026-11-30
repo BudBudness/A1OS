@@ -120,8 +120,8 @@ def test_repository_manifest_is_valid_and_remains_blocked():
         if gate["id"] == "isolated_watchdog_contract"
     )
     assert watchdog_gate["status"] == "verified"
-    assert "3 passed" in watchdog_gate["evidence"]
-    assert "without real network or services" in watchdog_gate["evidence"]
+    assert "real reconciler" in watchdog_gate["evidence"]
+    assert "without contacting real services" in watchdog_gate["evidence"]
     assert manifest["release_status"] == "BLOCKED"
     assert manifest["production_deployment_enabled"] is False
 
