@@ -130,8 +130,8 @@
     },
     {
       "id": "reconciler_approval_token_delivery",
-      "status": "ci_verified",
-      "evidence": "2026-11-30: Watchdog now exports only the protected approval-file path to the reconciler. CI 46512130814 passed watchdog isolation tests verifying delivery; reconciler secret loader enforces file ownership/permissions and strips token material from child environments. Live Termux secret provisioning remains operator evidence."
+      "status": "not_verified",
+      "evidence": "2026-11-30: Watchdog approval-file path delivery is implemented and CI 46512130814 passed isolated tests verifying the path is inherited by the reconciler. The live protected approval file has not been provisioned or verified on the Termux runtime, so operational delivery remains blocked."
     },
     {
       "id": "platform_api_launcher_safety_contract",
