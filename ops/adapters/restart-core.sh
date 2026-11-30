@@ -1,6 +1,6 @@
 #!/data/data/com.termux/files/usr/bin/bash
-# Adapter: restart a1os-core. Delegates to the single-owner launcher
-# (kills any :3011 owner, waits for the port, starts exactly one core).
+# Restart only through the guarded launcher in this checkout.
 set -u
 export PATH="/data/data/com.termux/files/usr/bin:$PATH"
-exec "$HOME/A1OS_RESTORED/ops/a1os-core-launch.sh"
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)"
+exec "$ROOT/ops/a1os-core-launch.sh"
