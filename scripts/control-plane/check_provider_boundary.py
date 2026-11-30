@@ -29,7 +29,7 @@ PROVIDER_PATTERNS = {
     "Convex": re.compile(r"(?i)(?:convex\.dev|convex\.site|CONVEX_|from\s+['\"]convex)"),
     "Firebase": re.compile(r"(?i)(?:firebase-admin|firebase-functions|firebaseapp\.com|FIREBASE_)"),
     "Google OAuth": re.compile(r"(?i)(?:accounts\.google\.com/o/oauth|google-auth-library|GOOGLE_CLIENT_ID|GOOGLE_OAUTH)"),
-    "AWS": re.compile(r"(?i)(?:boto3|aws-sdk|AWS_ACCESS_KEY_ID|amazonaws\.com)"),
+    "AWS": re.compile(r"(?i)(?:boto3|aws-sdk|AWS_ACCESS_KEY_ID|amazonaws\.com|provider\s*['" ]aws|hashicorp/aws)"),
     "Azure": re.compile(r"(?i)(?:azure-identity|azure-storage|AZURE_CLIENT_ID|\.azurewebsites\.net)"),
     "Netlify": re.compile(r"(?i)(?:netlify\.toml|netlify\.app|NETLIFY_)"),
     "Render": re.compile(r"(?i)(?:render\.com|onrender\.com|RENDER_)"),
