@@ -89,7 +89,7 @@ def test_watchdog_isolated_health_and_alert_paths(tmp_path, fail_public):
         tmp_path, fail_public=fail_public
     )
     result = subprocess.run(
-        [str(watchdog)],
+        ["bash", str(watchdog)],
         cwd=runtime_root,
         env=env,
         capture_output=True,
