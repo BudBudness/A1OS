@@ -4,68 +4,110 @@ import argparse
 import json
 import urllib.request
 import urllib.error
+import hashlib
+import hmac
+import importlib.util
+from pathlib import Path
 
 API_URL = "http://127.0.0.1:3011/v1"
+SECRET_FILE = Path.home() / ".config/a1os/execute.env"
+SECRET_LOADER_PATH = (
+    Path(__file__).resolve().parent / "scripts" / "control-plane" / "a1os_secret_env.py"
+)
+_secret_spec = importlib.util.spec_from_file_location(
+    "a1os_secret_env", SECRET_LOADER_PATH
+)
+if _secret_spec is None or _secret_spec.loader is None:
+    raise RuntimeError("A1OS execution secret loader is unavailable")
+_secret_loader = importlib.util.module_from_spec(_secret_spec)
+_secret_spec.loader.exec_module(_secret_loader)
 
-def send_request(endpoint, method="GET", data=None):
+def load_secret():
+    try:
+        return _secret_loader.load_secret_file(SECRET_FILE, "A1OS_EXECUTE_SECRET")
+    except _secret_loader.SecretConfigError:
+        raise RuntimeError(
+            "A1OS execution secret file is missing, insecure, or malformed"
+        ) from None
+
+def send_request(endpoint, method="GET", data=None, signature=None):
     url = f"{API_URL}/{endpoint}"
     req = urllib.request.Request(url, method=method)
-    if data:
+    if data is not None:
         req.add_header("Content-Type", "application/json")
-        json_data = json.dumps(data).encode("utf-8")
+        if signature:
+            req.add_header("X-Signature", signature)
+        json_data = json.dumps(
+            data, sort_keys=True, separators=(",", ":"),
+        ).encode("utf-8")
     else:
         json_data = None
-        
+
     try:
         with urllib.request.urlopen(req, data=json_data) as response:
             return json.loads(response.read().decode("utf-8"))
     except urllib.error.HTTPError as e:
         try:
-            return json.loads(e.read().decode("utf-8"))
+            return {"http_status": e.code, **json.loads(e.read().decode("utf-8"))}
         except Exception:
-            return {"error": f"HTTP Error {e.code}"}
+            return {"http_status": e.code, "error": f"HTTP Error {e.code}"}
     except urllib.error.URLError as e:
         return {"error": f"Failed to connect to API gateway: {e.reason}"}
 
 def cmd_status(args):
-    res = send_request("health")
-    print(json.dumps(res, indent=2))
+    print(json.dumps(send_request("health"), indent=2))
 
 def cmd_exec(args):
+    data = {}
+    if args.tenant_id:
+        data["tenant_id"] = args.tenant_id
+    if args.customer_id:
+        data["customer_id"] = args.customer_id
+    if args.profile:
+        try:
+            data["profile"] = json.loads(args.profile)
+        except json.JSONDecodeError:
+            print("Error: --profile must be valid JSON.", file=sys.stderr)
+            sys.exit(1)
+
     payload = {
         "target": args.target,
         "action": args.action,
-        "role": args.role
+        "role": args.role,
+        "data": data,
     }
-    if args.tenant_id:
-        payload["tenant_id"] = args.tenant_id
-    if args.customer_id:
-        payload["customer_id"] = args.customer_id
-    if args.profile:
-        try:
-            payload["profile"] = json.loads(args.profile)
-        except json.JSONDecodeError:
-            print("Error: --profile must be a valid JSON string.")
-            sys.exit(1)
-            
-    res = send_request("execute", method="POST", data=payload)
-    print(json.dumps(res, indent=2))
+    try:
+        secret = load_secret()
+    except RuntimeError as exc:
+        print(str(exc), file=sys.stderr)
+        sys.exit(1)
+
+    canonical = json.dumps(
+        payload, sort_keys=True, separators=(",", ":"), default=str
+    ).encode("utf-8")
+    signature = hmac.new(
+        secret.encode("utf-8"), canonical, hashlib.sha256
+    ).hexdigest()
+
+    result = send_request(
+        "execute", method="POST", data=payload, signature=signature
+    )
+    print(json.dumps(result, indent=2))
 
 def main():
-    parser = argparse.ArgumentParser(description="A1OS Control Interface Command Line Tool")
+    parser = argparse.ArgumentParser(
+        description="A1OS Control Interface Command Line Tool"
+    )
     subparsers = parser.add_subparsers(dest="command", required=True)
+    subparsers.add_parser("status", help="Query global health")
 
-    # Status Command
-    subparsers.add_parser("status", help="Query global health and active worker states")
-
-    # Exec Command
-    exec_parser = subparsers.add_parser("exec", help="Execute an application payload vector")
-    exec_parser.add_argument("-t", "--target", required=True, help="Target execution worker")
-    exec_parser.add_argument("-a", "--action", default="default", help="Action modifier argument")
-    exec_parser.add_argument("-r", "--role", default="user", help="RBAC identity perspective context")
-    exec_parser.add_argument("--tenant-id", help="Multi-tenant context isolation key")
-    exec_parser.add_argument("--customer-id", help="Target unique CRM primary entity ID")
-    exec_parser.add_argument("--profile", help="JSON data string structure profile representation")
+    exec_parser = subparsers.add_parser("exec", help="Submit a signed execution request")
+    exec_parser.add_argument("-t", "--target", required=True)
+    exec_parser.add_argument("-a", "--action", default="default")
+    exec_parser.add_argument("-r", "--role", default="user")
+    exec_parser.add_argument("--tenant-id")
+    exec_parser.add_argument("--customer-id")
+    exec_parser.add_argument("--profile")
 
     args = parser.parse_args()
     if args.command == "status":
