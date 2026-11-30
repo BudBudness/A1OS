@@ -46,9 +46,6 @@ jobs:
           NODE
       - name: Deploy token-protected staging Worker
         run: npx wrangler deploy --config wrangler.staging.json
-      - name: Verify deployment metadata
-        run: npx wrangler deployments list --name a1os-d1-task-queue-staging
-
       - name: Enforce staging binding and private endpoint release gate
         run: |
           node --input-type=module <<'NODE'
