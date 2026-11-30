@@ -1,4 +1,3 @@
-import hashlib
 import json
 import os
 import secrets
@@ -13,6 +12,8 @@ from fastapi.responses import HTMLResponse
 from fastapi import HTTPException
 from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
+from .a1os_platform.http.pagination import page_params, pagination_sql
+from .a1os_platform.security.passwords import hash_password, verify_password
 
 ROOT = Path(__file__).resolve().parents[3]
 SCHEMA_PATH = ROOT / "platform" / "a1os-platform-api" / "database" / "schema.sql"
@@ -96,25 +97,11 @@ def _init_db():
 # ============================================================
 
 def _hash_password(password: str) -> str:
-    salt = secrets.token_bytes(16).hex()
-    dk = hashlib.pbkdf2_hmac(
-        "sha256", password.encode(), bytes.fromhex(salt), PBKDF2_ITERATIONS
-    )
-    return f"pbkdf2_sha256${PBKDF2_ITERATIONS}${salt}${dk.hex()}"
+    return hash_password(password, PBKDF2_ITERATIONS)
 
 
 def _verify_password(password: str, stored: str) -> bool:
-    try:
-        _, iters, salt, expected = stored.split("$")
-        dk = hashlib.pbkdf2_hmac(
-            "sha256",
-            password.encode(),
-            bytes.fromhex(salt),
-            int(iters),
-        )
-        return secrets.compare_digest(dk.hex(), expected)
-    except Exception:
-        return False
+    return verify_password(password, stored)
 
 
 # ============================================================
@@ -307,29 +294,11 @@ def _audit(conn, actor, entity_type, entity_id, action, details=None):
 # ============================================================
 
 def _page_params(request, default_limit=None, max_limit=500):
-    limit = default_limit
-    raw_limit = request.query_params.get("limit")
-    if raw_limit is not None:
-        try:
-            limit = int(raw_limit)
-        except (TypeError, ValueError):
-            limit = default_limit
-    try:
-        offset = int(request.query_params.get("offset", "0"))
-    except (TypeError, ValueError):
-        offset = 0
-    if limit is not None:
-        limit = max(0, min(limit, max_limit))
-    offset = max(offset, 0)
-    return limit, offset
+    return page_params(request, default_limit, max_limit)
 
 
 def _pagination_sql(limit, offset):
-    if limit is not None:
-        return " LIMIT ? OFFSET ?", [limit, offset]
-    if offset:
-        return " OFFSET ?", [offset]
-    return "", []
+    return pagination_sql(limit, offset)
 
 
 # ============================================================

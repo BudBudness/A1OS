@@ -84,6 +84,7 @@ node_modules/
 # A1OS generated/runtime artifacts
 runtime/tmp/
 runtime/state/
+.codex/runtime/
 runtime/events/events.jsonl
 runtime/approvals/
 runtime/a1os-worker/

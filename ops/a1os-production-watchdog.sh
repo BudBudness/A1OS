@@ -1,113 +1,131 @@
 #!/data/data/com.termux/files/usr/bin/bash
 
 set -u
+umask 077
 export PATH="/data/data/com.termux/files/usr/bin:$PATH"
 
 ROOT="$HOME/A1OS_RESTORED"
 LOG="$ROOT/logs/production-watchdog.log"
 LOCK="$ROOT/.locks/production-watchdog.lock"
 NTFY_TOPIC_FILE="$HOME/.a1os/ntfy.topic"
+PLATFORM_DB="$ROOT/runtime/a1os-platform-api/deployments/a1os-platform/data/a1os-platform.db"
+LOGGING_FAILED=0
+NOTIFICATION_FAILED=0
+FAILURES=0
 
-mkdir -p "$ROOT/logs" "$ROOT/.locks"
+if ! mkdir -p "$ROOT/logs" "$ROOT/.locks"; then
+    printf 'A1OS watchdog: unable to prepare log/lock directories\n' >&2
+    exit 1
+fi
 
-exec 9>"$LOCK"
+if ! exec 9>"$LOCK"; then
+    printf 'A1OS watchdog: unable to open lock file\n' >&2
+    exit 1
+fi
 flock -n 9 || exit 0
 
 notify() {
     local topic
-    topic="$(cat "$NTFY_TOPIC_FILE" 2>/dev/null || true)"
-    [ -n "$topic" ] || return 0
+    if [ ! -r "$NTFY_TOPIC_FILE" ]; then
+        printf 'A1OS watchdog: notification topic file unavailable\n' >&2
+        NOTIFICATION_FAILED=1
+        return 1
+    fi
+    if ! topic="$(cat "$NTFY_TOPIC_FILE")" || [ -z "$topic" ]; then
+        printf 'A1OS watchdog: notification topic file is empty or unreadable\n' >&2
+        NOTIFICATION_FAILED=1
+        return 1
+    fi
 
-    curl -fsS --max-time 8 \
+    if ! timeout 10s curl -fsS --connect-timeout 3 --max-time 8 \
         -H "Title: A1OS alert" \
         -d "$*" \
-        "https://ntfy.sh/$topic" >/dev/null 2>&1 || true
+        "https://ntfy.sh/$topic" >/dev/null 2>&1; then
+        printf 'A1OS watchdog: notification delivery failed\n' >&2
+        NOTIFICATION_FAILED=1
+        return 1
+    fi
 }
 
 log() {
-    printf '%s %s\n' "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" "$*" >> "$LOG"
+    local message="$*"
+    if ! printf '%s %s\n' "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" "$message" >> "$LOG"; then
+        printf 'A1OS watchdog: unable to write log\n' >&2
+        LOGGING_FAILED=1
+        return 1
+    fi
 
-    case "$*" in
-        FAIL*|CRITICAL*)
-            notify "$*"
-            ;;
+    case "$message" in
+        FAIL*|CRITICAL*) notify "$message" ;;
     esac
 }
 
-echo "A1OS watchdog: reconcile + edge supervision"
+check_http() {
+    local label="$1" url="$2" expected="$3" actual
+    actual="$(timeout 10s curl -sS --connect-timeout 3 --max-time 8 \
+        -o /dev/null -w '%{http_code}' "$url" 2>/dev/null)" || actual="000"
 
-# Single local lifecycle authority:
-# ops/a1os-reconciler.py -> ops/services.json -> ops/adapters/*
-while IFS= read -r line; do
-    log "$line"
-done < <(
-    /data/data/com.termux/files/usr/bin/python3 \
-        "$ROOT/ops/a1os-reconciler.py" 2>&1
-)
-
-# Public-edge supervision remains here because it is not local
-# service lifecycle reconciliation.
-check() {
-    curl -fsS --max-time 8 "$1" >/dev/null 2>&1
+    if [ "$actual" = "$expected" ]; then
+        log "PASS $label http=$actual"
+    else
+        log "FAIL $label expected=$expected actual=$actual"
+        FAILURES=$((FAILURES + 1))
+        return 1
+    fi
 }
 
-restart_tunnel() {
-    log "ACTION restart cloudflare-tunnel"
+echo "A1OS watchdog: local reconciliation and bounded health checks"
 
-    pkill -f 'cloudflared.*a1os-prod' 2>/dev/null || true
-    pkill -f 'cloudflared.*7fdd3dce' 2>/dev/null || true
-
-    sleep 3
-
-    nohup cloudflared tunnel \
-        --protocol http2 \
-        --config "$HOME/.cloudflared/config.yml" \
-        run a1os-prod \
-        >> "$ROOT/logs/cloudflared-watchdog.log" 2>&1 9>&- &
-
-    log "RESULT cloudflare-tunnel restart issued"
-}
-
-if check "https://little-oaks.pyongcity.org/api/health"; then
-    log "PASS public-education-api"
+RECONCILER="$ROOT/ops/a1os-reconciler.py"
+if [ ! -x "$RECONCILER" ]; then
+    log "FAIL reconciler missing-or-not-executable"
+    FAILURES=$((FAILURES + 1))
 else
-    log "FAIL public-education-api"
-
-        restart_tunnel
+    output=""
+    if output="$(timeout 180s /data/data/com.termux/files/usr/bin/python3 \
+        "$RECONCILER" 2>&1)"; then
+        while IFS= read -r line; do
+            [ -n "$line" ] && log "$line"
+        done <<< "$output"
+    else
+        result=$?
+        while IFS= read -r line; do
+            [ -n "$line" ] && log "$line"
+        done <<< "$output"
+        log "FAIL reconciler exit=$result"
+        FAILURES=$((FAILURES + 1))
     fi
 fi
 
-if curl -fsSI --max-time 10 \
-    "https://little-oaks.pyongcity.org/" 2>/dev/null |
-    grep -q "200"; then
-    log "PASS public-education-frontend"
-else
-    log "FAIL public-education-frontend"
+# The live registry has no 3011 service; its route/source decision is deferred.
+log "WARN service=a1os-core skipped=3011-source-and-owner-unresolved"
 
-    if check "http://127.0.0.1:8080/"; then
-        restart_tunnel
-    fi
+check_http "local-little-oaks-static" "http://127.0.0.1:3012/" 200 || true
+check_http "local-platform-health" "http://127.0.0.1:3013/v1/health" 200 || true
+check_http "local-platform-ready" "http://127.0.0.1:3013/v1/ready" 200 || true
+check_http "local-platform-auth-boundary" "http://127.0.0.1:3013/v1/organizations" 401 || true
+
+if sv status cloudflared 2>&1 | grep -q '^run: cloudflared:'; then
+    log "PASS cloudflared-runit-supervision"
+else
+    log "FAIL cloudflared-runit-supervision"
+    FAILURES=$((FAILURES + 1))
 fi
 
+check_http "public-little-oaks-static" "https://little-oaks.pyongcity.org/" 200 || true
+check_http "public-edge-platform-health" "https://edge.pyongcity.org/v1/health" 200 || true
+check_http "public-edge-platform-auth-boundary" "https://edge.pyongcity.org/v1/organizations" 401 || true
 
-
-
-
-PLATFORM_DB="$ROOT/runtime/a1os-platform-api/deployments/a1os-platform/data/a1os-platform.db"
-
-if sqlite3 "$ROOT/data/a1os.db" "PRAGMA integrity_check;" |
-    grep -qx "ok" &&
-   sqlite3 "$PLATFORM_DB" "PRAGMA integrity_check;" |
-    grep -qx "ok"; then
-
-    log "PASS database-integrity"
+if [ ! -f "$PLATFORM_DB" ]; then
+    log "CRITICAL platform-database-missing"
+elif integrity="$(timeout 20s sqlite3 -readonly "$PLATFORM_DB" "PRAGMA integrity_check;" 2>&1)" &&
+     [ "$integrity" = "ok" ]; then
+    log "PASS platform-database-integrity"
 else
-    log "CRITICAL database-integrity-failed"
+    log "CRITICAL platform-database-integrity-failed"
+    FAILURES=$((FAILURES + 1))
 fi
 
-if check "https://little-oaks.pyongcity.org/api/health"; then
-    log "PASS cloudflare-tunnel"
-else
-    log "FAIL cloudflare-tunnel"
-    restart_tunnel
+if [ "$LOGGING_FAILED" -ne 0 ] || [ "$NOTIFICATION_FAILED" -ne 0 ] || [ "$FAILURES" -ne 0 ]; then
+    exit 1
 fi

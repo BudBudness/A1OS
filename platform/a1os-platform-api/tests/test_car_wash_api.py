@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 import sqlite3
 import sys
+import importlib.util
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -11,10 +12,10 @@ from fastapi.testclient import TestClient
 
 API_ROOT = Path(__file__).resolve().parents[1]
 REPO_ROOT = API_ROOT.parents[1]
-sys.path.insert(0, str(API_ROOT))
 
 _tmp = TemporaryDirectory()
 DB_FILE = Path(_tmp.name) / "a1os-test.db"
+_previous_db_setting = os.environ.get("A1OS_PLATFORM_DB")
 os.environ["A1OS_PLATFORM_DB"] = str(DB_FILE)
 
 schema_path = REPO_ROOT / "platform" / "a1os-platform-api" / "database" / "schema.sql"
@@ -36,7 +37,34 @@ conn.execute("INSERT INTO auth_sessions (user_id, token, expires_at) VALUES (?, 
 conn.commit()
 conn.close()
 
-from api.app import app  # noqa: E402
+_GENERIC_API_MODULE = sys.modules.get("api")
+_PACKAGE_NAME = "_a1os_platform_api_test"
+_package_spec = importlib.util.spec_from_file_location(
+    _PACKAGE_NAME,
+    API_ROOT / "api" / "__init__.py",
+    submodule_search_locations=[str(API_ROOT / "api")],
+)
+assert _package_spec is not None and _package_spec.loader is not None
+_package = importlib.util.module_from_spec(_package_spec)
+sys.modules[_PACKAGE_NAME] = _package
+_package_spec.loader.exec_module(_package)
+
+_app_spec = importlib.util.spec_from_file_location(
+    f"{_PACKAGE_NAME}.app", API_ROOT / "api" / "app.py"
+)
+assert _app_spec is not None and _app_spec.loader is not None
+_app_module = importlib.util.module_from_spec(_app_spec)
+sys.modules[_app_spec.name] = _app_module
+_app_spec.loader.exec_module(_app_module)
+app = _app_module.app
+if _previous_db_setting is None:
+    os.environ.pop("A1OS_PLATFORM_DB", None)
+else:
+    os.environ["A1OS_PLATFORM_DB"] = _previous_db_setting
+
+
+def test_platform_api_import_does_not_claim_generic_api_package():
+    assert sys.modules.get("api") is _GENERIC_API_MODULE
 
 
 def test_car_wash_requires_authentication():
