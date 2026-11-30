@@ -35,6 +35,7 @@ REQUIRED = {
     "protected_environment_reviewers",
     "canonical_provider_boundary",
     "full_repository_test_suite",
+    "platform_api_bootstrap_secret_contract",
 }
 ACCEPTED = {"verified", "ci_verified"}
 
