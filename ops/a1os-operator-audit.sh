@@ -33,7 +33,7 @@ if command -v ss >/dev/null 2>&1; then
     pids="$(printf '%s\n' "$line" | grep -oE 'pid=[0-9]+' | cut -d= -f2 | sort -u || true)"
     for pid in $pids; do
       [ -r "/proc/$pid/cmdline" ] || { echo "PID=$pid DETAILS=UNREADABLE"; continue; }
-      cmd="$(tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null || true)"
+      cmd="$(tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null | sed -E 's/((TOKEN|SECRET|PASSWORD|API_KEY)=)[^ ]+/\1[REDACTED]/Ig; s/(--(token|secret|password|api-key))[ =][^ ]+/\1=[REDACTED]/Ig; s/Bearer [^ ]+/Bearer [REDACTED]/Ig' || true)"
       cwd="$(readlink -f "/proc/$pid/cwd" 2>/dev/null || true)"
       printf 'PID=%s CWD=%s CMD=%s\n' "$pid" "$cwd" "$cmd"
     done
@@ -49,7 +49,7 @@ echo "===== WATCHDOG SCHEDULING ====="
 if command -v crontab >/dev/null 2>&1; then
   cron_matches="$(crontab -l 2>/dev/null | grep -F 'a1os-production-watchdog.sh' || true)"
   if [ -n "$cron_matches" ]; then
-    printf '%s\n' "$cron_matches"
+    printf '%s\n' "$cron_matches" | sed -E 's/((TOKEN|SECRET|PASSWORD|API_KEY)=)[^ ]+/\1[REDACTED]/Ig; s#https?://[^[:space:]]+#<URL-REDACTED>#g'
   else
     echo "CRON_WATCHDOG=NOT_CONFIGURED"
   fi
