@@ -5,6 +5,7 @@ umask 077
 export PATH="/data/data/com.termux/files/usr/bin:$PATH"
 
 ROOT="$HOME/A1OS_RESTORED"
+A1OS_ROOT="${A1OS_ROOT:-$HOME/A1OS}"
 LOG="$ROOT/logs/production-watchdog.log"
 LOCK="$ROOT/.locks/production-watchdog.lock"
 NTFY_TOPIC_FILE="$HOME/.a1os/ntfy.topic"
@@ -76,7 +77,7 @@ check_http() {
 
 echo "A1OS watchdog: local reconciliation and bounded health checks"
 
-RECONCILER="$ROOT/ops/a1os-reconciler.py"
+RECONCILER="$A1OS_ROOT/ops/a1os-reconciler.py"
 if [ ! -x "$RECONCILER" ]; then
     log "FAIL reconciler missing-or-not-executable"
     FAILURES=$((FAILURES + 1))
