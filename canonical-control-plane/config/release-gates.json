@@ -36,12 +36,12 @@
     {
       "id": "isolated_staging",
       "status": "not_verified",
-      "evidence": "2026-11-30: Live Cloudflare D1 queue staging acceptance passed in workflow 46510811437. A1OS Platform API also passed an isolated ASGI staging smoke in CI 46512542411 against a temporary SQLite database, covering health/readiness, unauthenticated rejection, bootstrap admin login, identity, tenant-scoped reads, organization creation/persistence, logout/session revocation, SQLite integrity and foreign keys. Full deployed staging for all web/vertical services and the live Termux runtime remains outstanding."
+      "evidence": "2026-11-30: Cloudflare D1 queue staging passed live E2E workflow 46510811437. CI 46512724561 also ran the Platform API as an isolated ASGI staging instance with a temporary database, verifying liveness/readiness, auth rejection, bootstrap admin login, identity, tenant-scoped reads, organization create/persistence, logout/session revocation, SQLite integrity/FK checks, and backup/restore/rollback. Full deployed staging for all web/vertical services and the live Termux runtime remains outstanding."
     },
     {
       "id": "backup_restore_and_rollback",
       "status": "not_verified",
-      "evidence": "2026-11-30: Added non-destructive SQLite backup/restore/rollback rehearsal. CI 46512542411 passed fixture-based backup, restore, simulated failed-release mutation, rollback from verified backup, source immutability and content-digest checks. No production platform DB backup, external durable retention, or live runtime rollback has been rehearsed."
+      "evidence": "2026-11-30: CI 46512724561 passed backup/restore/rollback against the isolated Platform API staging database: SQLite backup, restore to temporary target, simulated failed-release mutation, rollback from verified backup, integrity/FK checks, logical content digest equality and source immutability. No production database backup, off-device durable retention, or live runtime rollback has been rehearsed."
     },
     {
       "id": "independent_runtime_verification",
@@ -106,7 +106,7 @@
     {
       "id": "full_repository_test_suite",
       "status": "ci_verified",
-      "evidence": "2026-11-30: CI 46512542411 passed: 134 pytest tests, Python compileall, shell syntax checks, isolated Platform API staging smoke and D1 queue contract validator."
+      "evidence": "2026-11-30: CI 46512724561 passed: 134 pytest tests, Python compileall, Bash syntax checks for watchdog/operator audit/guarded adapters, isolated Platform API staging smoke including database backup/restore/rollback, and D1 queue contract validator."
     },
     {
       "id": "cloudflare_d1_queue_contract",
