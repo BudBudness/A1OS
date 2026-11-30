@@ -61,8 +61,6 @@ jobs:
           COMMIT_SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
-          E2E_TOKEN="$(openssl rand -hex 32)"
-          printf '%s' "$E2E_TOKEN" | npx wrangler secret put A1OS_E2E_TEST_TOKEN --config wrangler.staging.json
           node --input-type=module <<'NODE'
           import assert from 'node:assert/strict';
           import { createHash } from 'node:crypto';
@@ -111,7 +109,6 @@ jobs:
           assert.equal(cross.status,200);
           console.log('PASS: live staging D1 enqueue/persistence/idempotency/claim/completion/retry/terminal-failure/scoped-stale-recovery');
           NODE
-        env:
       - name: Enforce staging binding and private endpoint release gate
         run: |
           node --input-type=module <<'NODE'
