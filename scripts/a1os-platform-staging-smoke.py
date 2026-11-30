@@ -78,7 +78,7 @@ def main() -> int:
                 json={"code": "STAGING", "name": "Staging Tenant", "industry": "testing"},
             )
             assert response.status_code == 201, response.text
-            created_id = response.json()["id"]
+            created_id = response.json()["organization_id"]
             assert created_id
             checks.append("super-admin-organization-create")
 
