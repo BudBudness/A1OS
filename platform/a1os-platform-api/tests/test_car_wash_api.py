@@ -63,6 +63,35 @@ else:
     os.environ["A1OS_PLATFORM_DB"] = _previous_db_setting
 
 
+def test_platform_api_bootstraps_initial_admin_from_protected_secret(tmp_path, monkeypatch):
+    secret_dir = tmp_path / ".a1os"
+    secret_dir.mkdir(mode=0o700)
+    secret_file = secret_dir / "platform-admin-password"
+    secret_file.write_text("synthetic-bootstrap-password", encoding="utf-8")
+    secret_file.chmod(0o600)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("A1OS_PLATFORM_ADMIN_EMAIL", "admin@example.test")
+    bootstrap_db = tmp_path / "bootstrap.db"
+    monkeypatch.setattr(_app_module, "DB_PATH", bootstrap_db)
+
+    _app_module._init_db()
+
+    connection = sqlite3.connect(bootstrap_db)
+    try:
+        organization = connection.execute(
+            "SELECT code, name, industry FROM organizations"
+        ).fetchone()
+        admin = connection.execute(
+            "SELECT email, role, password_hash FROM users"
+        ).fetchone()
+    finally:
+        connection.close()
+
+    assert organization == ("ICR", "A1OS Control Plane", "platform")
+    assert admin[0:2] == ("admin@example.test", "super_admin")
+    assert _app_module._verify_password("synthetic-bootstrap-password", admin[2])
+
+
 def test_platform_api_import_does_not_claim_generic_api_package():
     assert sys.modules.get("api") is _GENERIC_API_MODULE
 
