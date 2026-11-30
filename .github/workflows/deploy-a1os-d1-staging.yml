@@ -73,6 +73,17 @@ jobs:
           assert.equal(sub.success,true);
           const base='https://a1os-d1-task-queue-staging.'+sub.result.subdomain+'.workers.dev';
           const token=process.env.E2E_TOKEN;
+          // Cloudflare secret activation is eventually consistent; wait until the new
+          // isolated credential is accepted before beginning any state-changing test.
+          const authProbe='a1os-acceptance-'+'0'.repeat(32);
+          let authenticated=false;
+          for(let attempt=0;attempt<30;attempt++){
+            const probe=await fetch(base+'/v1/tasks/'+authProbe,{headers:{authorization:'Bearer '+token},signal:AbortSignal.timeout(10000)});
+            if(probe.status===404){authenticated=true;break;}
+            if(probe.status!==401) throw new Error('Unexpected E2E credential probe status '+probe.status);
+            await new Promise(resolve=>setTimeout(resolve,2000));
+          }
+          assert.equal(authenticated,true,'isolated E2E credential must become active');
           const id=suffix=>'a1os-acceptance-'+createHash('sha256').update([process.env.RUN_ID,process.env.RUN_ATTEMPT,process.env.COMMIT_SHA,suffix].join(':')).digest('hex').slice(0,32);
           async function call(path,method='GET',body,expected=200){
             const r=await fetch(base+path,{method,headers:{authorization:'Bearer '+token,'content-type':'application/json'},body:body===undefined?undefined:JSON.stringify(body),signal:AbortSignal.timeout(15000)});
