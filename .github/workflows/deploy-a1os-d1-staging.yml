@@ -1,4 +1,5 @@
 name: Deploy A1OS D1 Queue (staging only)
+# Staging deployment is intentionally isolated from production resources.
 on:
   push:
     paths:
