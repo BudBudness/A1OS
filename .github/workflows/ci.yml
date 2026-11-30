@@ -14,5 +14,6 @@ jobs:
       - run: python -m pip install --upgrade pip
       - run: if [ -f requirements.txt ]; then pip install -r requirements.txt; fi
       - run: python -m compileall .
+      - run: bash -n ops/a1os-production-watchdog.sh ops/a1os-operator-audit.sh ops/adapters/restart-core.sh ops/adapters/restart-platform-api.sh
       - run: python -m pytest -q --ignore=sunbird_smoke_test.py
       - run: python cf-workers/a1os-task-queue/tests/validate_d1_task_queue.py
