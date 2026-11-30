@@ -1,8 +1,8 @@
-import hashlib
 import json
 import os
 import secrets
 import sqlite3
+import stat
 import time
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
@@ -13,6 +13,8 @@ from fastapi.responses import HTMLResponse
 from fastapi import HTTPException
 from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
+from .a1os_platform.http.pagination import page_params, pagination_sql
+from .a1os_platform.security.passwords import hash_password, verify_password
 
 ROOT = Path(__file__).resolve().parents[3]
 SCHEMA_PATH = ROOT / "platform" / "a1os-platform-api" / "database" / "schema.sql"
@@ -54,12 +56,22 @@ def _init_db():
     org = conn.execute("SELECT id FROM organizations LIMIT 1").fetchone()
     if org is None:
         admin_email = os.getenv("A1OS_PLATFORM_ADMIN_EMAIL", "admin@a1os.io")
-        secret_path = pathlib.Path.home() / ".a1os" / "platform-admin-password"
-        if not secret_path.exists():
-            raise RuntimeError(
-                "Platform admin bootstrap secret is missing: "
-                f"{secret_path}"
-            )
+        secret_path = Path.home() / ".a1os" / "platform-admin-password"
+        if secret_path.parent.is_symlink() or secret_path.is_symlink():
+            raise RuntimeError("Platform admin bootstrap secret path is unsafe")
+        try:
+            secret_info = secret_path.lstat()
+            secret_directory_info = secret_path.parent.stat()
+        except OSError:
+            raise RuntimeError("Platform admin bootstrap secret is unavailable") from None
+        if (
+            not stat.S_ISREG(secret_info.st_mode)
+            or not stat.S_ISDIR(secret_directory_info.st_mode)
+            or stat.S_IMODE(secret_info.st_mode) & 0o077
+            or stat.S_IMODE(secret_directory_info.st_mode) & 0o077
+            or secret_info.st_uid != secret_directory_info.st_uid
+        ):
+            raise RuntimeError("Platform admin bootstrap secret permissions are unsafe")
 
         admin_password = secret_path.read_text().strip()
         if not admin_password:
@@ -69,6 +81,7 @@ def _init_db():
             INSERT INTO organizations (code, name, industry)
             VALUES (?, ?, ?)
             """,
+            ("ICR", "A1OS Control Plane", "platform"),
         )
         org_id = conn.execute(
             "SELECT id FROM organizations WHERE code = 'ICR'"
@@ -96,25 +109,11 @@ def _init_db():
 # ============================================================
 
 def _hash_password(password: str) -> str:
-    salt = secrets.token_bytes(16).hex()
-    dk = hashlib.pbkdf2_hmac(
-        "sha256", password.encode(), bytes.fromhex(salt), PBKDF2_ITERATIONS
-    )
-    return f"pbkdf2_sha256${PBKDF2_ITERATIONS}${salt}${dk.hex()}"
+    return hash_password(password, PBKDF2_ITERATIONS)
 
 
 def _verify_password(password: str, stored: str) -> bool:
-    try:
-        _, iters, salt, expected = stored.split("$")
-        dk = hashlib.pbkdf2_hmac(
-            "sha256",
-            password.encode(),
-            bytes.fromhex(salt),
-            int(iters),
-        )
-        return secrets.compare_digest(dk.hex(), expected)
-    except Exception:
-        return False
+    return verify_password(password, stored)
 
 
 # ============================================================
@@ -127,7 +126,7 @@ def _verify_password(password: str, stored: str) -> bool:
 
 A1OS_RUNTIME_ENV = os.getenv("A1OS_RUNTIME_ENV", "development")
 A1OS_SERVICE_NAME = os.getenv("A1OS_SERVICE_NAME", "a1os-platform-api")
-A1OS_READINESS_DB = os.getenv("A1OS_READINESS_DB", '/data/data/com.termux/files/home/A1OS_RESTORED/runtime/a1os-platform-api/deployments/a1os-platform/data/a1os-platform.db')
+A1OS_READINESS_DB = os.getenv("A1OS_READINESS_DB", str(DB_PATH))
 A1OS_COOKIE_SECURE = os.getenv("A1OS_COOKIE_SECURE", "false").lower() in ("1", "true", "yes", "on")
 
 _LOGIN_ATTEMPTS = {}
@@ -307,29 +306,11 @@ def _audit(conn, actor, entity_type, entity_id, action, details=None):
 # ============================================================
 
 def _page_params(request, default_limit=None, max_limit=500):
-    limit = default_limit
-    raw_limit = request.query_params.get("limit")
-    if raw_limit is not None:
-        try:
-            limit = int(raw_limit)
-        except (TypeError, ValueError):
-            limit = default_limit
-    try:
-        offset = int(request.query_params.get("offset", "0"))
-    except (TypeError, ValueError):
-        offset = 0
-    if limit is not None:
-        limit = max(0, min(limit, max_limit))
-    offset = max(offset, 0)
-    return limit, offset
+    return page_params(request, default_limit, max_limit)
 
 
 def _pagination_sql(limit, offset):
-    if limit is not None:
-        return " LIMIT ? OFFSET ?", [limit, offset]
-    if offset:
-        return " OFFSET ?", [offset]
-    return "", []
+    return pagination_sql(limit, offset)
 
 
 # ============================================================

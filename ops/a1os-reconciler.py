@@ -18,15 +18,49 @@ Adapters are spawned with close_fds so the watchdog flock (fd 9) is never
 inherited by long-running children.
 """
 import datetime
+import importlib.util
 import json
 import os
-import subprocess
+import signal
 import sys
 import time
 import urllib.error
 import urllib.request
+from pathlib import Path
 
-ROOT = os.path.expanduser("~/A1OS_RESTORED")
+SCRIPT_ROOT = Path(__file__).resolve().parents[1]
+ROOT_RESOLVER_PATH = SCRIPT_ROOT / "scripts" / "control-plane" / "a1os_root.py"
+SECRET_ENV_PATH = SCRIPT_ROOT / "scripts" / "control-plane" / "a1os_secret_env.py"
+_root_spec = importlib.util.spec_from_file_location(
+    "a1os_runtime_root_resolver", ROOT_RESOLVER_PATH
+)
+if _root_spec is None or _root_spec.loader is None:
+    raise RuntimeError("A1OS root resolver is unavailable")
+_root_resolver = importlib.util.module_from_spec(_root_spec)
+sys.modules[_root_spec.name] = _root_resolver
+_root_spec.loader.exec_module(_root_resolver)
+
+_secret_spec = importlib.util.spec_from_file_location(
+    "a1os_reconciler_secret_env", SECRET_ENV_PATH
+)
+if _secret_spec is None or _secret_spec.loader is None:
+    raise RuntimeError("A1OS secret loader is unavailable")
+_secret_env = importlib.util.module_from_spec(_secret_spec)
+sys.modules[_secret_spec.name] = _secret_env
+_secret_spec.loader.exec_module(_secret_env)
+
+_configured_root = os.environ.get("A1OS_ROOT")
+ROOT = str(
+    _root_resolver.resolve_root(
+        SCRIPT_ROOT if _configured_root is None else _configured_root
+    )
+)
+_service_config_errors = _root_resolver.validate_services_config(ROOT)
+if _service_config_errors:
+    raise RuntimeError(
+        "A1OS service configuration is invalid: "
+        + "; ".join(_service_config_errors)
+    )
 REGISTRY = os.path.join(ROOT, "ops/services.json")
 STATUS_FILE = os.path.join(ROOT, "state/reconciler-status.json")
 LOG_FILE = os.path.join(ROOT, "logs/reconciler.log")
@@ -51,30 +85,127 @@ def probe(url: str):
         return None
 
 
+async def execute_adapter(request):
+    import asyncio
+
+    cmd_list = request.payload.get("cmd_list")
+    if not isinstance(cmd_list, list) or not cmd_list:
+        raise ValueError("adapter command must be a non-empty list")
+
+    child_environment = os.environ.copy()
+    child_environment.pop("A1OS_RECONCILER_APPROVAL_TOKEN", None)
+    child_environment.pop("A1OS_RECONCILER_APPROVAL_FILE", None)
+    proc = await asyncio.create_subprocess_exec(
+        *cmd_list,
+        cwd=ROOT,
+        env=child_environment,
+        close_fds=True,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE,
+        start_new_session=True,
+    )
+    try:
+        stdout, stderr = await asyncio.wait_for(
+            proc.communicate(),
+            timeout=ADAPTER_TIMEOUT,
+        )
+    except asyncio.TimeoutError as exc:
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        await proc.communicate()
+        raise TimeoutError("adapter-timeout") from exc
+
+    result = {
+        "returncode": proc.returncode,
+        "stdout": stdout.decode(errors="replace"),
+        "stderr": stderr.decode(errors="replace"),
+    }
+    if proc.returncode != 0:
+        raise RuntimeError(f"adapter-exit-{proc.returncode}")
+    return result
+
+
+def _get_approval_token():
+    """Return the approval token from the process environment or protected file.
+
+    The file path is supplied through A1OS_RECONCILER_APPROVAL_FILE. Invalid
+    configuration fails closed without logging or returning file contents.
+    """
+    token = os.environ.get("A1OS_RECONCILER_APPROVAL_TOKEN")
+    if token:
+        return token
+    secret_file = os.environ.get("A1OS_RECONCILER_APPROVAL_FILE")
+    if not secret_file:
+        return None
+    try:
+        return _secret_env.load_secret_file(
+            secret_file, "A1OS_RECONCILER_APPROVAL_TOKEN"
+        )
+    except _secret_env.SecretConfigError:
+        return None
+
+
 def run_adapter(service):
     adapter = service.get("adapter", [])
-    
+
     if service.get("type") == "observer":
         return "observer-only"
 
-    if not adapter:
+    if not isinstance(adapter, (list, tuple)) or not adapter:
         return "no-adapter"
 
-    import subprocess
+    token = _get_approval_token()
+    if not token:
+        return "adapter-blocked"
+
+    command = [str(part) for part in adapter]
+    if not command[0]:
+        return "adapter-invalid"
+    if not os.path.isabs(command[0]):
+        command[0] = os.path.join(ROOT, command[0])
+
+    adapter_path = os.path.realpath(command[0])
+    root_path = os.path.realpath(ROOT)
+    if not adapter_path.startswith(root_path + os.sep):
+        return "adapter-invalid"
+    if not os.path.isfile(adapter_path) or not os.access(adapter_path, os.X_OK):
+        return "adapter-missing"
+    command[0] = adapter_path
 
     try:
-        subprocess.run(
-            adapter,
-            check=True,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            timeout=ADAPTER_TIMEOUT,
-            close_fds=True
+        sys.path.insert(0, os.path.join(ROOT, ".private"))
+        from core.execution.v2.security.sandbox import Sandbox
+        from core.lifecycle import ExecutionBroker
+        import asyncio
+
+        broker = ExecutionBroker(executor=execute_adapter)
+        result = asyncio.run(
+            Sandbox(broker=broker).execute(
+                cmd_list=command,
+                approval_token=token,
+                request_id=f"reconciler-{service.get('name', 'unknown')}",
+            )
         )
-        return "adapter-ok"
-    except subprocess.TimeoutExpired:
+        if result.state.value == "completed":
+            return "adapter-ok"
+        if result.error and "adapter-timeout" in result.error:
+            return "adapter-timeout"
+        if result.error and "human_approval_required" in result.error:
+            return "adapter-blocked"
+        log(
+            f"adapter failed service={service.get('name', 'unknown')} "
+            f"state={result.state.value} error_type={type(result.error).__name__}"
+        )
+        return "adapter-failed"
+    except TimeoutError:
         return "adapter-timeout"
-    except subprocess.CalledProcessError:
+    except Exception as exc:
+        log(
+            f"adapter failed service={service.get('name', 'unknown')} "
+            f"error_type={type(exc).__name__}"
+        )
         return "adapter-failed"
 
 
@@ -92,6 +223,7 @@ def external_status(observer_url: str) -> dict:
 
 
 def main() -> int:
+    os.umask(0o077)
     os.makedirs(os.path.join(ROOT, "state"), exist_ok=True)
     os.makedirs(os.path.join(ROOT, "logs"), exist_ok=True)
 
@@ -142,9 +274,11 @@ def main() -> int:
         adapter_result = run_adapter(svc)
 
         recovered_status = None
+        recovery_probes = 0
 
         if adapter_result == "adapter-ok":
             for _ in range(MAX_RETRIES):
+                recovery_probes += 1
                 recovered_status = probe(url)
 
                 if recovered_status is not None:
@@ -156,20 +290,25 @@ def main() -> int:
             results.append({
                 "name": name,
                 "status": "recovered",
-                "http": recovered_status
+                "http": recovered_status,
+                "adapter": adapter_result,
+                "recovery_probes": recovery_probes,
             })
             print(
-                f"RECOVERED service={name} adapter=ok",
+                f"RECOVERED service={name} adapter={adapter_result} "
+                f"recovery_probes={recovery_probes}",
                 flush=True
             )
         else:
             failed = True
             results.append({
                 "name": name,
-                "status": "down"
+                "status": "down",
+                "adapter": adapter_result,
+                "recovery_probes": recovery_probes,
             })
             print(
-                f"FAIL service={name} recovery-failed",
+                f"FAIL service={name} recovery-failed adapter={adapter_result}",
                 flush=True
             )
 
@@ -183,6 +322,7 @@ def main() -> int:
             fh,
             indent=2,
         )
+    os.chmod(STATUS_FILE, 0o600)
     return 1 if failed else 0
 
 

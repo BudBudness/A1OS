@@ -1,10 +1,11 @@
 #!/data/data/com.termux/files/usr/bin/bash
-# A1OS core launcher — enforces exactly one production process owns :3011.
-# Safe to run manually, from boot, or from the watchdog (must not hold fd 9).
+# Canonical A1OS core launcher. Only stops a verified A1OS core process.
 set -u
 export PATH="/data/data/com.termux/files/usr/bin:$PATH"
 
-ROOT="$HOME/A1OS_RESTORED"
+ROOT="$HOME/A1OS"
+CONFIG="$HOME/.config/a1os/execute.env"
+SECRET_HELPER="$ROOT/scripts/control-plane/a1os_secret_env.py"
 LOG="$ROOT/logs/a1os-core-launch.log"
 PIDFILE="$ROOT/state/a1os-core.pid"
 HEALTH="http://127.0.0.1:3011/v1/health"
@@ -16,48 +17,86 @@ log() {
     printf '%s %s\n' "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" "$*" >> "$LOG"
 }
 
+if [ ! -r "$CONFIG" ]; then
+    log "FAIL execution secret file unavailable"
+    exit 1
+fi
+
+if [ ! -r "$SECRET_HELPER" ] || ! python3 "$SECRET_HELPER" \
+    --file "$CONFIG" --key A1OS_EXECUTE_SECRET --check >/dev/null 2>&1; then
+    log "FAIL execution secret configuration invalid or insecure"
+    exit 1
+fi
+
+if [ ! -f "$ROOT/core/api.py" ]; then
+    log "FAIL expected API entrypoint missing"
+    exit 1
+fi
+
 log "=== A1OS CORE LAUNCH ==="
 
-# 1. Kill any existing A1OS core: primary = whoever listens on :3011,
-#    fallback = any `python3 main.py` from this repo.
-log "stopping existing A1OS core on :$PORT"
-for pid in $(ss -lntp 2>/dev/null | awk -v p=":$PORT " 'index($0, p) {match($0, /pid=[0-9]+/); s=substr($0, RSTART, RLENGTH); sub(/pid=/, "", s); print s}' | sort -u); do
-    [ -n "$pid" ] && kill -9 "$pid" 2>/dev/null && log "killed port-owner pid $pid"
+# Inspect actual port owners. Stop only a process whose command and cwd
+# both identify it as this A1OS core.
+OWNERS="$(ss -lntp 2>/dev/null | grep ":$PORT " | sed -n 's/.*pid=\([0-9][0-9]*\).*/\1/p' | sort -u)"
+for pid in $OWNERS; do
+    [ -n "$pid" ] || continue
+    CMD="$(tr '\000' ' ' < "/proc/$pid/cmdline" 2>/dev/null || true)"
+    CWD="$(readlink "/proc/$pid/cwd" 2>/dev/null || true)"
+    case "$CMD" in
+        *"uvicorn core.api:app"*)
+            if [ "$CWD" != "$ROOT" ]; then
+                log "REFUSED port owner $pid has unexpected working directory"
+                exit 1
+            fi
+            log "stopping verified A1OS core pid $pid"
+            kill -TERM "$pid" 2>/dev/null || true
+            ;;
+        *)
+            log "REFUSED port $PORT occupied by unverified pid $pid"
+            exit 1
+            ;;
+    esac
 done
-pkill -f 'python3 main.py' 2>/dev/null && log "pkill cleared stray main.py" || true
-sleep 2
 
-# 2. Wait until :3011 is actually free before binding.
-for i in $(seq 1 20); do
+for i in $(seq 1 15); do
     if ! ss -lnt 2>/dev/null | grep -q ":$PORT "; then
         break
     fi
     sleep 1
 done
 
-# 3. Launch the core detached. 9>&- releases the watchdog flock in children.
+if ss -lnt 2>/dev/null | grep -q ":$PORT "; then
+    log "FAIL port $PORT remains occupied"
+    exit 1
+fi
+
+# ss may be unavailable in a restricted Termux/PRoot process. Fail closed
+# unless the service address can be bound before starting a second core.
+if ! python3 "$ROOT/ops/a1os-port-guard.py" \
+    --host 127.0.0.1 --port "$PORT" >/dev/null 2>&1; then
+    log "REFUSED port $PORT is occupied or availability could not be verified"
+    exit 1
+fi
+
 cd "$ROOT" || exit 1
-nohup python3 main.py >> "$ROOT/logs/a1os-production.log" 2>&1 9>&- &
+nohup python3 "$SECRET_HELPER" --file "$CONFIG" \
+    --key A1OS_EXECUTE_SECRET --exec python3 -m uvicorn core.api:app \
+    --host 127.0.0.1 --port "$PORT" \
+    >> "$ROOT/logs/a1os-production.log" 2>&1 9>&- &
 CORE_PID=$!
 echo "$CORE_PID" > "$PIDFILE"
-log "launched core pid $CORE_PID"
+log "launched uvicorn core.api:app pid $CORE_PID"
 
-# 4. Wait for health, retry once.
-for attempt in 1 2; do
-    for i in $(seq 1 30); do
-        if curl -fsS --max-time 2 "$HEALTH" >/dev/null 2>&1; then
-            log "PASS core healthy on 127.0.0.1:$PORT (pid $CORE_PID)"
-            exit 0
-        fi
-        sleep 1
-    done
-    log "attempt $attempt: health not ready, restarting"
-    kill -9 "$CORE_PID" 2>/dev/null || true
-    sleep 2
-    nohup python3 main.py >> "$ROOT/logs/a1os-production.log" 2>&1 9>&- &
-    CORE_PID=$!
-    echo "$CORE_PID" > "$PIDFILE"
+for i in $(seq 1 30); do
+    if curl -fsS --max-time 2 "$HEALTH" >/dev/null 2>&1; then
+        log "PASS core healthy on 127.0.0.1:$PORT pid $CORE_PID"
+        exit 0
+    fi
+    if ! kill -0 "$CORE_PID" 2>/dev/null; then
+        break
+    fi
+    sleep 1
 done
 
-log "FAIL core did not become healthy on :$PORT"
+log "FAIL core did not become healthy; pid $CORE_PID"
 exit 1

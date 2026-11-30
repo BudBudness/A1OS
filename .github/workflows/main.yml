@@ -7,5 +7,5 @@ jobs:
     steps:
       - uses: actions/checkout@v3
       - run: pip install -r requirements.txt fastapi
-      - run: python -m unittest discover tests
+      - run: python -m pytest -q --ignore=sunbird_smoke_test.py
 

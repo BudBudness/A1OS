@@ -1,0 +1,152 @@
+{
+  "schema_version": 1,
+  "platform": [
+    "GitHub",
+    "Cloudflare",
+    "Termux"
+  ],
+  "release_status": "BLOCKED",
+  "production_deployment_enabled": false,
+  "gates": [
+    {
+      "id": "global_repository_reconciliation",
+      "status": "unverified",
+      "evidence": null
+    },
+    {
+      "id": "working_copy_drift_check",
+      "status": "unverified",
+      "evidence": null
+    },
+    {
+      "id": "static_runtime_root_resolution_contract",
+      "status": "verified",
+      "evidence": "2026-11-25: Termux pytest tests/test_a1os_root_resolution.py (10 passed) and pytest --ignore=sunbird_smoke_test.py (140 passed); both checkout maps passed static path/configured-port validation. These static tests did not contact services or change service state; a separate loopback observation is recorded under runtime_service_ownership."
+    },
+    {
+      "id": "static_service_map_comparison",
+      "status": "verified",
+      "evidence": "2026-11-25: tests/test_a1os_root_resolution.py verifies comparison reports service and configured port differences while runtime_ownership_verified remains false. Read-only comparison of A1OS and A1OS_RESTORED found configured 3011 ownership only in A1OS and different names for the shared 3013 API. Runtime ownership remains unverified."
+    },
+    {
+      "id": "read_only_runtime_probe_contract",
+      "status": "verified",
+      "evidence": "2026-11-25: tests/test_a1os_runtime_probe.py (5 passed) verifies loopback TCP and health results are reported separately, HTTP bodies are never read, connection failures are represented without raising, and the tool never claims process ownership. The probe was run at 2026-11-25T18:28:07Z; its live output is recorded under runtime_service_ownership. Mocked tests verify the contract only and do not establish runtime readiness."
+    },
+    {
+      "id": "core_launcher_port_guard_contract",
+      "status": "verified",
+      "evidence": "2026-11-25: tests/test_a1os_port_guard.py (3 passed) verifies a bound-port refusal, free-port acceptance, invalid-port rejection, and an isolated launcher run where ss reports no owners but the port guard refuses before any launch attempt. No live launcher or service was invoked."
+    },
+    {
+      "id": "platform_runtime_comparison_tool_contract",
+      "status": "verified",
+      "evidence": "2026-11-25: tests/test_platform_runtime_comparison.py (2 passed) verifies static route/schema/launcher/database-path comparisons, and that even matching static contracts leave runtime_compatibility_verified false. The tool does not import APIs, contact services, or read database contents."
+    },
+    {
+      "id": "platform_api_checkout_compatibility",
+      "status": "unverified",
+      "evidence": "2026-11-29: read-only ops/a1os-runtime-probe.py returned HTTP 200 on restored checkout port 3013. scripts/control-plane/compare_platform_runtime.py reports 91 decorated routes in A1OS_RESTORED versus 67 in A1OS (57 shared, 10 A1OS-only, 34 restored-only), different schema hashes, absent configured A1OS database file, and cross-checkout launcher references. The tool does not read database contents. Behavioral, data, backup/restore, rollback, and launcher compatibility remain unverified; do not redirect the service."
+    },
+    {
+      "id": "execution_secret_file_loader_contract",
+      "status": "verified",
+      "evidence": "2026-11-25: tests/test_a1os_secret_contract.py (16 passed), full pytest excluding Sunbird (140 passed), and shell syntax check passed; current A1OS_EXECUTE_SECRET file passed value-free --check; no permissions, secret values, or service state were changed. Reconciler token delivery remains unverified."
+    },
+    {
+      "id": "runtime_service_ownership",
+      "status": "unverified",
+      "evidence": "Current observation 2026-11-29T12:24:19Z: loopback-only ops/a1os-runtime-probe.py reports 3011 TCP/health unreachable, 3012 TCP reachable, 3013 TCP reachable with /v1/health HTTP 200, and 8080 unreachable; response bodies are discarded and ownership_verified remains false. Read-only runit status reports crond down and a1os-platform-api, little-oaks, and cloudflared running. A process-name-only listing showed cloudflared and two Python processes but did not map a process to a port; no A1OS core process was identified. The 3011 lifecycle owner, 3012 socket owner, 8080 owner, and PID-to-socket mapping remain unresolved. Historical 2026-11-25 evidence: PID 25813 running Uvicorn core.api:app from ~/A1OS was observed, HTTP 200 on documented 3011/3013 health routes, and stdout/stderr point to ~/a1os-core-3011.log. PID-to-socket mapping is unavailable. That process observation is superseded and is not current. Neither snapshot establishes release readiness."
+    },
+    {
+      "id": "watchdog_schedule_reconciliation",
+      "status": "unverified",
+      "evidence": "2026-11-29: read-only sv status reports crond down. The source crontab/spool comparison is from 2026-11-25 and has not been repeated in this run. No cron service or spool was changed. An active reconciliation schedule is not established."
+    },
+    {
+      "id": "reconciler_approval_token_delivery",
+      "status": "unverified",
+      "evidence": null
+    },
+    {
+      "id": "reconciler_fail_closed_without_approval_token",
+      "status": "verified",
+      "evidence": "2026-11-25: tests/test_a1os_secret_contract.py and tests/test_a1os_reconciler_isolation.py verify the engineering reconciler blocks adapters when the environment token and protected-file source are absent or unsafe. Tests use isolated fixtures; the restored reconciler implementation remains unverified."
+    },
+    {
+      "id": "reconciler_token_isolation_contract",
+      "status": "verified",
+      "evidence": "2026-11-25: tests/test_a1os_reconciler_isolation.py covers protected-file loading, fail-closed unsafe file handling, explicit environment-token precedence, and confirms synthetic approval material is not inherited by an isolated adapter child. No real token or service was accessed."
+    },
+    {
+      "id": "isolated_reconciler_recovery_contract",
+      "status": "verified",
+      "evidence": "2026-11-25: tests/test_a1os_reconciler_isolation.py (12 passed) covering temporary state, mocked probes/adapters, root selection, and synthetic approval-token boundaries with no service or network access."
+    },
+    {
+      "id": "engineering_reconciler_root_resolution_contract",
+      "status": "verified",
+      "evidence": "2026-11-25: tests/test_a1os_reconciler_isolation.py verifies default script-root selection, explicit A1OS_ROOT override, fail-closed missing/empty overrides, and invalid service-map rejection (5 contract tests). No reconciliation was run."
+    },
+    {
+      "id": "isolated_watchdog_contract",
+      "status": "verified",
+      "evidence": "2026-11-30: CI run 753 (145 passed) executes the production watchdog against a temporary restored-runtime fixture and invokes the real reconciler from a separate canonical A1OS fixture checkout. All HTTP, notification, runit, SQLite and filesystem effects are isolated; the test verifies the reconciler status artifact and watchdog lock without contacting real services."
+    },
+    {
+      "id": "security_and_provider_boundary",
+      "status": "ci_verified",
+      "evidence": "main provider-boundary run 44755853544"
+    },
+    {
+      "id": "isolated_staging",
+      "status": "not_started",
+      "evidence": null
+    },
+    {
+      "id": "backup_restore_and_rollback",
+      "status": "not_verified",
+      "evidence": null
+    },
+    {
+      "id": "independent_runtime_verification",
+      "status": "not_verified",
+      "evidence": null
+    },
+    {
+      "id": "release_approval",
+      "status": "not_granted",
+      "evidence": null
+    },
+    {
+      "id": "external_agent_runtime_preflight",
+      "status": "unverified",
+      "evidence": null
+    },
+    {
+      "id": "branch_protection_required_checks",
+      "status": "unverified",
+      "evidence": null
+    },
+    {
+      "id": "protected_environment_reviewers",
+      "status": "unverified",
+      "evidence": null
+    },
+    {
+      "id": "canonical_provider_boundary",
+      "status": "ci_verified",
+      "evidence": "PR #64 head 5e496fc7c86b27540c1ac015bb0be8d1828da9d2; provider-boundary workflow run 56 succeeded."
+    },
+    {
+      "id": "full_repository_test_suite",
+      "status": "ci_verified",
+      "evidence": "PR #64 head 5e496fc7c86b27540c1ac015bb0be8d1828da9d2; CI run 753 completed successfully: 145 passed, 3 warnings; compileall passed."
+    },
+    {
+      "id": "platform_api_bootstrap_secret_contract",
+      "status": "ci_verified",
+      "evidence": "2026-11-30: CI run 753 verifies first-organization/admin bootstrap with a protected synthetic secret and rejects group/world-readable bootstrap secret permissions. No production secret or database was accessed."
+    }
+  ]
+}
