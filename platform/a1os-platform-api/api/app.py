@@ -2,6 +2,7 @@ import json
 import os
 import secrets
 import sqlite3
+import stat
 import time
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
@@ -56,11 +57,21 @@ def _init_db():
     if org is None:
         admin_email = os.getenv("A1OS_PLATFORM_ADMIN_EMAIL", "admin@a1os.io")
         secret_path = Path.home() / ".a1os" / "platform-admin-password"
-        if not secret_path.exists():
-            raise RuntimeError(
-                "Platform admin bootstrap secret is missing: "
-                f"{secret_path}"
-            )
+        if secret_path.parent.is_symlink() or secret_path.is_symlink():
+            raise RuntimeError("Platform admin bootstrap secret path is unsafe")
+        try:
+            secret_info = secret_path.lstat()
+            secret_directory_info = secret_path.parent.stat()
+        except OSError:
+            raise RuntimeError("Platform admin bootstrap secret is unavailable") from None
+        if (
+            not stat.S_ISREG(secret_info.st_mode)
+            or not stat.S_ISDIR(secret_directory_info.st_mode)
+            or stat.S_IMODE(secret_info.st_mode) & 0o077
+            or stat.S_IMODE(secret_directory_info.st_mode) & 0o077
+            or secret_info.st_uid != secret_directory_info.st_uid
+        ):
+            raise RuntimeError("Platform admin bootstrap secret permissions are unsafe")
 
         admin_password = secret_path.read_text().strip()
         if not admin_password:
