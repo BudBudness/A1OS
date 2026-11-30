@@ -83,7 +83,7 @@ if [ ! -x "$RECONCILER" ]; then
     FAILURES=$((FAILURES + 1))
 else
     output=""
-    if output="$(timeout 180s /data/data/com.termux/files/usr/bin/python3 \
+    if output="$(timeout 180s python3 \
         "$RECONCILER" 2>&1)"; then
         while IFS= read -r line; do
             [ -n "$line" ] && log "$line"
