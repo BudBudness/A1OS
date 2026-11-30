@@ -92,6 +92,23 @@ def test_platform_api_bootstraps_initial_admin_from_protected_secret(tmp_path, m
     assert _app_module._verify_password("synthetic-bootstrap-password", admin[2])
 
 
+def test_platform_api_rejects_insecure_bootstrap_secret(tmp_path, monkeypatch):
+    secret_dir = tmp_path / ".a1os"
+    secret_dir.mkdir(mode=0o700)
+    secret_file = secret_dir / "platform-admin-password"
+    secret_file.write_text("synthetic-bootstrap-password", encoding="utf-8")
+    secret_file.chmod(0o644)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setattr(_app_module, "DB_PATH", tmp_path / "unsafe-bootstrap.db")
+
+    try:
+        _app_module._init_db()
+    except RuntimeError as exc:
+        assert "permissions are unsafe" in str(exc)
+    else:
+        raise AssertionError("insecure bootstrap secret permissions must be rejected")
+
+
 def test_platform_api_import_does_not_claim_generic_api_package():
     assert sys.modules.get("api") is _GENERIC_API_MODULE
 
