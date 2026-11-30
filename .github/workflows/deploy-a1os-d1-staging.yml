@@ -44,6 +44,8 @@ jobs:
           config.d1_databases[0].database_id = '6b585263-15b3-43e5-bbb2-e4ec45eecfa0';
           fs.writeFileSync('wrangler.staging.json', JSON.stringify(config, null, 2));
           NODE
+      - name: Apply staging D1 migrations
+        run: npx wrangler d1 migrations apply a1os-task-queue-staging --remote --config wrangler.staging.json
       - name: Deploy token-protected staging Worker
         run: npx wrangler deploy --config wrangler.staging.json
       - name: Enforce staging binding and private endpoint release gate
