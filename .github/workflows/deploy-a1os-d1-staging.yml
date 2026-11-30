@@ -52,7 +52,7 @@ jobs:
         id: acceptance-token
         run: |
           TOKEN="$(openssl rand -hex 32)"
-          printf 'E2E_TOKEN=%s\\n' "$TOKEN" >> "$GITHUB_ENV"
+          printf "E2E_TOKEN=%s\n" "$TOKEN" >> "$GITHUB_ENV"
           printf '%s' "$TOKEN" | npx wrangler secret put A1OS_E2E_TEST_TOKEN --config wrangler.staging.json
       - name: Run isolated live staging queue acceptance
         env:
