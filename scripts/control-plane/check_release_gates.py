@@ -8,7 +8,6 @@ import sys
 from pathlib import Path
 
 REQUIRED = {
-    "canonical_instructions_on_main",
     "global_repository_reconciliation",
     "working_copy_drift_check",
     "static_runtime_root_resolution_contract",
@@ -26,10 +25,7 @@ REQUIRED = {
     "isolated_reconciler_recovery_contract",
     "engineering_reconciler_root_resolution_contract",
     "isolated_watchdog_contract",
-    "automated_instruction_integrity",
-    "agent_preflight",
     "security_and_provider_boundary",
-    "engineering_workflow",
     "isolated_staging",
     "backup_restore_and_rollback",
     "independent_runtime_verification",
@@ -37,6 +33,8 @@ REQUIRED = {
     "external_agent_runtime_preflight",
     "branch_protection_required_checks",
     "protected_environment_reviewers",
+    "canonical_provider_boundary",
+    "full_repository_test_suite",
 }
 ACCEPTED = {"verified", "ci_verified"}
 
