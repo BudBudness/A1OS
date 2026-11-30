@@ -9,11 +9,6 @@
   "production_deployment_enabled": false,
   "gates": [
     {
-      "id": "canonical_instructions_on_main",
-      "status": "ci_verified",
-      "evidence": "PR #44 merged as b99dd3406ba05df8255ebb01ad4bc0b5004270a7; main CI run 44755853829"
-    },
-    {
       "id": "global_repository_reconciliation",
       "status": "unverified",
       "evidence": null
@@ -99,24 +94,9 @@
       "evidence": "2026-11-25: tests/test_a1os_watchdog_isolation.py (3 passed) in a temporary checkout with stubbed curl, runit, sqlite3, and reconciler; covers healthy checks, public failure notification, and non-overlapping flock behavior without real network or services."
     },
     {
-      "id": "automated_instruction_integrity",
-      "status": "ci_verified",
-      "evidence": "main CI run 44755853829"
-    },
-    {
-      "id": "agent_preflight",
-      "status": "ci_verified",
-      "evidence": "main CI preflight log from run 44755853829"
-    },
-    {
       "id": "security_and_provider_boundary",
       "status": "ci_verified",
       "evidence": "main provider-boundary run 44755853544"
-    },
-    {
-      "id": "engineering_workflow",
-      "status": "ci_verified",
-      "evidence": "main CI and factory DoD runs 44755853419 and 44755853553"
     },
     {
       "id": "isolated_staging",
@@ -152,6 +132,16 @@
       "id": "protected_environment_reviewers",
       "status": "unverified",
       "evidence": null
+    },
+    {
+      "id": "canonical_provider_boundary",
+      "status": "ci_verified",
+      "evidence": "PR #64 head 21275b8ba687a65fd985e6b5ecd21aa849e9dfc0; provider-boundary workflow run 54 succeeded."
+    },
+    {
+      "id": "full_repository_test_suite",
+      "status": "ci_verified",
+      "evidence": "PR #64 head 21275b8ba687a65fd985e6b5ecd21aa849e9dfc0; CI run 751 completed successfully: 145 passed, 3 warnings; compileall passed."
     }
   ]
 }
