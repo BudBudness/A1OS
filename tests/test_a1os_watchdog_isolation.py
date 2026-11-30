@@ -1,6 +1,8 @@
 """Run the watchdog in a temporary checkout with all external commands stubbed."""
 
+import json
 import os
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -45,10 +47,34 @@ def prepare_watchdog_fixture(tmp_path: Path, *, fail_public: bool = False):
     db_path.touch()
     topic_file.parent.mkdir(parents=True)
     topic_file.write_text("fixture-only-topic\n", encoding="utf-8")
-    reconciler = home / "A1OS" / "ops" / "a1os-reconciler.py"
-    reconciler.parent.mkdir(parents=True, exist_ok=True)
-    reconciler.write_text("print('PASS service=fixture')\n", encoding="utf-8")
-    reconciler.chmod(0o700)
+    canonical_root = home / "A1OS"
+    (canonical_root / ".git").mkdir(parents=True)
+    canonical_ops = canonical_root / "ops"
+    canonical_ops.mkdir(parents=True)
+    (canonical_ops / "services.json").write_text(
+        json.dumps(
+            {
+                "services": [
+                    {
+                        "name": "fixture",
+                        "type": "observer",
+                        "health_local": "external",
+                        "database": None,
+                        "adapter": [],
+                    }
+                ],
+                "external_observer": None,
+            }
+        ),
+        encoding="utf-8",
+    )
+    reconciler = canonical_ops / "a1os-reconciler.py"
+    shutil.copy2(ROOT / "ops" / "a1os-reconciler.py", reconciler)
+    for helper in ("a1os_root.py", "a1os_secret_env.py"):
+        destination = canonical_root / "scripts" / "control-plane" / helper
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(ROOT / "scripts" / "control-plane" / helper, destination)
+    env_root = str(canonical_root)
 
     write_executable(
         bin_dir / "timeout",
@@ -76,6 +102,7 @@ def prepare_watchdog_fixture(tmp_path: Path, *, fail_public: bool = False):
     env.update(
         {
             "HOME": str(home),
+            "A1OS_ROOT": env_root,
             "PATH": f"{bin_dir}:{os.environ.get('PATH', '')}",
             "MOCK_CALL_LOG": str(call_log),
             "MOCK_FAIL_PUBLIC": "1" if fail_public else "0",
