@@ -175,7 +175,7 @@ async function fail(taskId: string, request: Request, env: Env): Promise<Respons
   return row ? json({ task: publicTask(row) }) : json({ error: "Task state changed; retry the read" }, 409);
 }
 
-async function recover(request: Request, env: Env): Promise<Response> {
+async function recover(request: Request, env: Env, scopedTaskId?: string): Promise<Response> {
   const body = await bodyJson(request);
   const staleSeconds = body && Number.isInteger(body.stale_after_seconds)
     ? Math.min(86400, Math.max(30, Number(body.stale_after_seconds)))
@@ -183,9 +183,13 @@ async function recover(request: Request, env: Env): Promise<Response> {
   const limit = body && Number.isInteger(body.limit)
     ? Math.min(100, Math.max(1, Number(body.limit)))
     : 100;
-  const rows = await env.DB.prepare(
-    "UPDATE tasks SET status=CASE WHEN attempts >= max_attempts THEN 'failed' ELSE 'retry' END, error='Recovered stale running task after worker interruption', next_attempt_at=CASE WHEN attempts >= max_attempts THEN NULL ELSE CURRENT_TIMESTAMP END, updated_at=CURRENT_TIMESTAMP WHERE task_id IN (SELECT task_id FROM tasks WHERE status='running' AND datetime(updated_at) < datetime('now', ? || ' seconds') ORDER BY updated_at ASC LIMIT ?) RETURNING task_id,status",
-  ).bind("-" + staleSeconds, limit).all<{ task_id: string; status: string }>();
+  const rows = scopedTaskId
+    ? await env.DB.prepare(
+      "UPDATE tasks SET status=CASE WHEN attempts >= max_attempts THEN 'failed' ELSE 'retry' END, error='Recovered stale running task after worker interruption', next_attempt_at=CASE WHEN attempts >= max_attempts THEN NULL ELSE CURRENT_TIMESTAMP END, updated_at=CURRENT_TIMESTAMP WHERE task_id=? AND status='running' AND datetime(updated_at) < datetime('now', ? || ' seconds') RETURNING task_id,status",
+    ).bind(scopedTaskId, "-" + staleSeconds).all<{ task_id: string; status: string }>()
+    : await env.DB.prepare(
+      "UPDATE tasks SET status=CASE WHEN attempts >= max_attempts THEN 'failed' ELSE 'retry' END, error='Recovered stale running task after worker interruption', next_attempt_at=CASE WHEN attempts >= max_attempts THEN NULL ELSE CURRENT_TIMESTAMP END, updated_at=CURRENT_TIMESTAMP WHERE task_id IN (SELECT task_id FROM tasks WHERE status='running' AND datetime(updated_at) < datetime('now', ? || ' seconds') ORDER BY updated_at ASC LIMIT ?) RETURNING task_id,status",
+    ).bind("-" + staleSeconds, limit).all<{ task_id: string; status: string }>();
   return json({ recovered: rows.results?.length ?? 0, tasks: rows.results ?? [] });
 }
 
@@ -205,7 +209,8 @@ export default {
     if (!primary && !smoke) return json({ error: "Unauthorized" }, 401);
     // The secondary credential is restricted to acceptance-test tasks.
     if (smoke) {
-      const smokeId = /^\/v1\/tasks\/(a1os-acceptance-[a-f0-9]{32})(?:\/(claim|complete))?$/.test(url.pathname);
+      const smokeMatch = url.pathname.match(/^\/v1\/tasks\/(a1os-acceptance-[a-f0-9]{32})(?:\/(claim|complete|fail))?$/);
+      const smokeId = Boolean(smokeMatch) || (url.pathname === "/v1/tasks/recover" && url.searchParams.get("task_id")?.match(/^a1os-acceptance-[a-f0-9]{32}$/));
       if (url.pathname === "/v1/tasks" && request.method === "POST") {
         const body = await bodyJson(request.clone());
         if (!body || typeof body.task_id !== "string" ||
@@ -216,7 +221,8 @@ export default {
         }
       } else if (!smokeId || !(
         request.method === "GET" && !url.pathname.endsWith("/claim") && !url.pathname.endsWith("/complete") ||
-        request.method === "POST" && (url.pathname.endsWith("/claim") || url.pathname.endsWith("/complete"))
+        request.method === "POST" && (url.pathname.endsWith("/claim") || url.pathname.endsWith("/complete") || url.pathname.endsWith("/fail")) ||
+        request.method === "POST" && url.pathname === "/v1/tasks/recover" && Boolean(url.searchParams.get("task_id")?.match(/^a1os-acceptance-[a-f0-9]{32}$/))
       )) {
         return json({ error: "Forbidden" }, 403);
       }
@@ -224,7 +230,10 @@ export default {
     try {
       if (url.pathname === "/v1/tasks" && request.method === "POST") return await enqueue(request, env);
       if (url.pathname === "/v1/tasks/pending" && request.method === "GET") return await pending(url, env);
-      if (url.pathname === "/v1/tasks/recover" && request.method === "POST") return await recover(request, env);
+      if (url.pathname === "/v1/tasks/recover" && request.method === "POST") {
+        const scoped = smoke ? url.searchParams.get("task_id") ?? undefined : undefined;
+        return await recover(request, env, scoped);
+      }
       const taskRoute = url.pathname.match(/^\/v1\/tasks\/([A-Za-z0-9._:-]{1,120})(?:\/(claim|complete|fail))?$/);
       if (!taskRoute) return json({ error: "Not found" }, 404);
       const taskId = taskRoute[1];
