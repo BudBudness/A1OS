@@ -36,17 +36,17 @@
     {
       "id": "isolated_staging",
       "status": "not_started",
-      "evidence": null
+      "evidence": "2026-11-30: Cloudflare D1 queue staging is live and passed end-to-end acceptance (workflow 46510811437). Full-platform isolated staging for the core, platform API, web runtime and production data dependencies has not been deployed or verified."
     },
     {
       "id": "backup_restore_and_rollback",
       "status": "not_verified",
-      "evidence": null
+      "evidence": "2026-11-30: Added non-destructive SQLite backup/restore rehearsal and fixture tests (CI 46512130814: 134 passed). This validates the rehearsal mechanism only; no live A1OS platform database backup, off-device retention, restore into a controlled runtime, or rollback rehearsal has been performed."
     },
     {
       "id": "independent_runtime_verification",
       "status": "not_verified",
-      "evidence": null
+      "evidence": "2026-11-30: No independent Termux runtime session is connected to this workflow. Read-only operator audit was added at ops/a1os-operator-audit.sh; live port owners, process working directories, health endpoints and external routing remain to be captured on the operator device."
     },
     {
       "id": "release_approval",
@@ -96,7 +96,7 @@
     {
       "id": "isolated_watchdog_contract",
       "status": "ci_verified",
-      "evidence": "2026-11-30: PR #65 CI run 764 passed watchdog tests using temporary checkout fixtures and stubbed external commands; the actual reconciler runs in the isolated fixture."
+      "evidence": "2026-11-30: Watchdog and approval-file delivery changes passed CI workflow 46512130814, including isolated health/alert/lock and protected approval-file path tests."
     },
     {
       "id": "platform_api_bootstrap_secret_contract",
@@ -106,7 +106,7 @@
     {
       "id": "full_repository_test_suite",
       "status": "ci_verified",
-      "evidence": "2026-11-30: PR #65 CI run 764 completed successfully: 132 passed, 5 warnings; repository compileall passed."
+      "evidence": "2026-11-30: CI workflow 46512130814 passed: 134 pytest tests, Python compileall, shell syntax checks for watchdog/operator audit/guarded adapters, and D1 queue validator."
     },
     {
       "id": "cloudflare_d1_queue_contract",
@@ -116,22 +116,22 @@
     {
       "id": "runtime_service_ownership",
       "status": "unverified",
-      "evidence": "No live service ownership inspection was performed. Port 3011 owner and 3013 checkout/PID ownership remain unresolved."
+      "evidence": "2026-11-30: No Termux process table is accessible from GitHub Actions. ops/a1os-operator-audit.sh now captures PID, command line and /proc working directory for ports 3011, 3012, 3013 and 8080 without stopping processes."
     },
     {
       "id": "platform_api_checkout_compatibility",
       "status": "unverified",
-      "evidence": "Static comparison only. Live route, schema, database, backup/restore and rollback compatibility remain unverified."
+      "evidence": "2026-11-30: Static source comparison is not live checkout compatibility evidence. Operator audit captures actual listener PID/CWD and the current checkout; no migration or live checkout switch was performed."
     },
     {
       "id": "watchdog_schedule_reconciliation",
       "status": "unverified",
-      "evidence": "Termux cron/runit scheduling state was not inspected or modified."
+      "evidence": "2026-11-30: Added read-only audit of crontab and Termux runit service definitions. The actual device scheduler has not been inspected and no schedule was installed or modified."
     },
     {
       "id": "reconciler_approval_token_delivery",
-      "status": "unverified",
-      "evidence": null
+      "status": "ci_verified",
+      "evidence": "2026-11-30: Watchdog now exports only the protected approval-file path to the reconciler. CI 46512130814 passed watchdog isolation tests verifying delivery; reconciler secret loader enforces file ownership/permissions and strips token material from child environments. Live Termux secret provisioning remains operator evidence."
     },
     {
       "id": "platform_api_launcher_safety_contract",
