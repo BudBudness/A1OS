@@ -32,6 +32,7 @@ REQUIRED = {
     "platform_api_checkout_compatibility",
     "watchdog_schedule_reconciliation",
     "reconciler_approval_token_delivery",
+    "platform_api_launcher_safety_contract",
 }
 ACCEPTED = {"verified", "ci_verified"}
 
