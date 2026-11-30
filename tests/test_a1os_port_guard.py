@@ -85,7 +85,7 @@ def test_core_launcher_refuses_when_ss_cannot_show_a_busy_port(tmp_path):
     )
 
     result = subprocess.run(
-        ["/data/data/com.termux/files/usr/bin/bash", str(ops / LAUNCHER_PATH.name)],
+        ["bash", str(ops / LAUNCHER_PATH.name)],
         cwd=tmp_path,
         env=env,
         capture_output=True,
