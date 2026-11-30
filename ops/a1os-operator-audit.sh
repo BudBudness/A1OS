@@ -6,7 +6,7 @@ export PATH="/data/data/com.termux/files/usr/bin:$PATH"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 SCRIPT_ROOT="$(cd "$SCRIPT_DIR/.." && pwd -P)"
-ROOT="$(python3 "$SCRIPT_ROOT/scripts/control-plane/a1os_root.py" --print-root)"
+ROOT="$(python3 "$SCRIPT_ROOT/scripts/control-plane/a1os_root.py" --root "${A1OS_ROOT:-$SCRIPT_ROOT}" --print-root)"
 cd "$ROOT"
 
 echo "===== A1OS OPERATOR AUDIT ====="
