@@ -2,8 +2,10 @@
 """Boot the A1OS Platform API against an isolated temporary database and exercise its contract."""
 from __future__ import annotations
 
+import json
 import os
 import secrets
+import subprocess
 import sqlite3
 import sys
 import tempfile
@@ -97,6 +99,26 @@ def main() -> int:
             assert db.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
             assert db.execute("PRAGMA foreign_key_check").fetchall() == []
         checks.append("sqlite-integrity-and-foreign-keys")
+
+        rehearsal = subprocess.run(
+            [
+                sys.executable,
+                str(ROOT / "ops" / "a1os-backup-restore-rehearsal.py"),
+                "--root",
+                str(ROOT),
+                "--db",
+                str(database),
+                "--backup-dir",
+                str(temp_root / "backups"),
+            ],
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        backup_evidence = json.loads(rehearsal.stdout)
+        assert backup_evidence["result"] == "PASS"
+        assert backup_evidence["rollback_rehearsal"] == "PASS"
+        checks.append("isolated-database-backup-restore-rollback")
 
         print("PASS A1OS platform API isolated staging smoke: " + ", ".join(checks))
         return 0
