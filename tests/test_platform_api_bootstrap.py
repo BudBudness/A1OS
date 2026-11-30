@@ -7,7 +7,17 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 APP_PATH = ROOT / "platform" / "a1os-platform-api" / "api" / "app.py"
-SPEC = importlib.util.spec_from_file_location("_a1os_platform_bootstrap_test", APP_PATH)
+PACKAGE_NAME = "_a1os_platform_bootstrap_test"
+PACKAGE_SPEC = importlib.util.spec_from_file_location(
+    PACKAGE_NAME,
+    APP_PATH.parent / "__init__.py",
+    submodule_search_locations=[str(APP_PATH.parent)],
+)
+assert PACKAGE_SPEC is not None and PACKAGE_SPEC.loader is not None
+PACKAGE = importlib.util.module_from_spec(PACKAGE_SPEC)
+sys.modules[PACKAGE_NAME] = PACKAGE
+PACKAGE_SPEC.loader.exec_module(PACKAGE)
+SPEC = importlib.util.spec_from_file_location(f"{PACKAGE_NAME}.app", APP_PATH)
 assert SPEC is not None and SPEC.loader is not None
 APP = importlib.util.module_from_spec(SPEC)
 sys.modules[SPEC.name] = APP
