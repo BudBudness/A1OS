@@ -15,9 +15,9 @@ from fastapi import HTTPException
 from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 
-try:
+if __package__:
     from .migrations import apply_migrations
-except ImportError:  # Support the legacy uvicorn app:app import style.
+else:  # Support the legacy uvicorn app:app import style.
     from migrations import apply_migrations
 
 ROOT = Path(__file__).resolve().parents[3]
