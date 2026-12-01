@@ -28,6 +28,8 @@ Canonical schema inspection found six education tables: students, parents, admis
 
 The exact complete table inventory must be generated from both SQL schema files and both runtime bootstrap functions before writing migration SQL. The table lists above are not asserted to be exhaustive.
 
+**Repository-base caveat:** GitHub `main` at base commit `156ec72` does not contain the six education table definitions that are present in the user's current uncommitted canonical working-tree schema. The reconciliation branch therefore still needs those exact definitions incorporated as the baseline or as a numbered migration before it can be tested against the existing education staging database. CI results on the remote base do not validate that local schema delta.
+
 ### Identity boundary finding
 
 The restored application invokes `a1os_boundary_migrate()` at module scope (app.py line 516). Its migration creates a separate identity namespace (`a1os_users`, `a1os_sessions`) and audit table (`a1os_audit_log`). The main application authentication uses `users` and `auth_sessions`; platform authorization delegates to the existing `_require_permission()` path.
