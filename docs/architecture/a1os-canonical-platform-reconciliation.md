@@ -28,7 +28,7 @@ Canonical schema inspection found six education tables: students, parents, admis
 
 The exact complete table inventory must be generated from both SQL schema files and both runtime bootstrap functions before writing migration SQL. The table lists above are not asserted to be exhaustive.
 
-**Repository-base caveat:** GitHub `main` at base commit `156ec72` does not contain the six education table definitions that are present in the user's current uncommitted canonical working-tree schema. The reconciliation branch therefore still needs those exact definitions incorporated as the baseline or as a numbered migration before it can be tested against the existing education staging database. CI results on the remote base do not validate that local schema delta.
+**Education schema reconciliation:** The six exact education table definitions and six organization indexes supplied from the current Termux working tree are now captured in `0001_education_foundation.sql`. Every table and index uses `IF NOT EXISTS`, so the migration can reconcile both a database that already received the education schema and a clean database based on the remote `main` schema. It does not alter existing columns or rows. The local uncommitted schema remains untouched. The migration is committed but still requires CI and isolated Termux staging verification.
 
 ### Identity boundary finding
 
