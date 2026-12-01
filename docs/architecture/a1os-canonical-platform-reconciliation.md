@@ -202,7 +202,7 @@ The isolated reconciliation branch now contains the first P1 implementation slic
 - Tests for repeatability, checksum drift, rollback on SQL failure, baseline immutability, and filename validation.
 - Canonical startup calls the runner from the existing explicit FastAPI startup path through `_init_db()`; no import-time DB initialization was introduced.
 
-These changes have been committed to the draft PR branch. They have not yet been executed in the Termux environment or verified by CI. They are not approved for production use until the complete test suite and isolated staging migration checks pass.
+These changes are committed to the draft PR branch. GitHub Actions passed on the current implementation head: repository suite 139 passed, platform API suite 10 passed, and Factory Definition of Done passed. Termux-specific staging migration verification remains outstanding. These changes are not approved for production use until isolated staging migration checks and release evidence pass.
 
 ## 11. Completion definition
 
