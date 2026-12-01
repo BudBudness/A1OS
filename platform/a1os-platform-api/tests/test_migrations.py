@@ -26,7 +26,7 @@ def _paths(tmp_path, *, baseline="CREATE TABLE baseline (id INTEGER PRIMARY KEY)
 
 
 def test_migrations_apply_once_and_are_repeatable(tmp_path):
-    schema, migrations, connection = _paths()
+    schema, migrations, connection = _paths(tmp_path)
     (migrations / "0001_platform_foundation.sql").write_text(
         "CREATE TABLE platform_resources (id INTEGER PRIMARY KEY, name TEXT NOT NULL);",
         encoding="utf-8",
@@ -56,7 +56,7 @@ def test_migrations_apply_once_and_are_repeatable(tmp_path):
 
 
 def test_applied_migration_checksum_cannot_be_rewritten(tmp_path):
-    schema, migrations, connection = _paths()
+    schema, migrations, connection = _paths(tmp_path)
     migration = migrations / "0001_example.sql"
     migration.write_text("CREATE TABLE example (id INTEGER);", encoding="utf-8")
 
@@ -71,7 +71,7 @@ def test_applied_migration_checksum_cannot_be_rewritten(tmp_path):
 
 
 def test_failed_migration_rolls_back_ddl_and_ledger_entry(tmp_path):
-    schema, migrations, connection = _paths()
+    schema, migrations, connection = _paths(tmp_path)
     migration = migrations / "0001_failing.sql"
     migration.write_text(
         "CREATE TABLE should_rollback (id INTEGER);\n"
@@ -99,7 +99,7 @@ def test_failed_migration_rolls_back_ddl_and_ledger_entry(tmp_path):
 
 
 def test_baseline_schema_is_immutable_after_first_application(tmp_path):
-    schema, migrations, connection = _paths()
+    schema, migrations, connection = _paths(tmp_path)
     try:
         apply_migrations(connection, schema, migrations)
         schema.write_text(
@@ -114,7 +114,7 @@ def test_baseline_schema_is_immutable_after_first_application(tmp_path):
 
 
 def test_migration_filename_order_is_validated(tmp_path):
-    schema, migrations, connection = _paths()
+    schema, migrations, connection = _paths(tmp_path)
     (migrations / "platform.sql").write_text(
         "CREATE TABLE platform (id INTEGER);", encoding="utf-8"
     )
