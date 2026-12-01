@@ -1,10 +1,18 @@
 """Tests for the canonical platform SQLite migration runner."""
 
+import importlib.util
 import sqlite3
+from pathlib import Path
 
 import pytest
 
-from api.migrations import apply_migrations
+API_ROOT = Path(__file__).resolve().parents[1]
+MIGRATIONS_PATH = API_ROOT / "api" / "migrations.py"
+SPEC = importlib.util.spec_from_file_location("a1os_test_migrations", MIGRATIONS_PATH)
+assert SPEC is not None and SPEC.loader is not None
+MIGRATIONS = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(MIGRATIONS)
+apply_migrations = MIGRATIONS.apply_migrations
 
 
 def _paths(tmp_path, *, baseline="CREATE TABLE baseline (id INTEGER PRIMARY KEY);"):
