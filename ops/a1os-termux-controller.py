@@ -112,6 +112,7 @@ def run_reconcile(timeout: int) -> int:
 
     env = os.environ.copy()
     env["A1OS_ROOT"] = str(ROOT)
+    env.setdefault("A1OS_RECONCILER_APPROVAL_FILE", str(Path.home() / ".config/a1os/reconciler-approval.env"))
     started = time.monotonic()
     try:
         proc = subprocess.run(
