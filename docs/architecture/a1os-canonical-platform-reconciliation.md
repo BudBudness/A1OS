@@ -1,6 +1,6 @@
 # A1OS Canonical Platform Reconciliation
 
-**Status:** Engineering specification — implementation not yet started  
+**Status:** Specification and P1 migration foundation in progress  
 **Target:** `main` via isolated branch and reviewed pull request  
 **Scope:** Reconcile canonical A1OS with recoverable platform/POS functionality while preserving education, car-wash, production data, and the existing organization-based identity model.
 
@@ -191,7 +191,20 @@ No migration may point at the production DB during these tests.
 6. Run the complete regression/security matrix and publish evidence.
 7. Request a separate production release authorization only after all gates pass.
 
-## 10. Completion definition
+## 10. Current branch implementation evidence
+
+The isolated reconciliation branch now contains the first P1 implementation slice:
+
+- A checksummed SQLite migration runner with an immutable baseline identifier.
+- Ordered `NNNN_description.sql` migrations.
+- Per-migration `BEGIN IMMEDIATE` transaction boundaries; migration DDL and its ledger row commit together.
+- Rejection of edited applied migrations and transaction-control statements inside migration files.
+- Tests for repeatability, checksum drift, rollback on SQL failure, baseline immutability, and filename validation.
+- Canonical startup calls the runner from the existing explicit FastAPI startup path through `_init_db()`; no import-time DB initialization was introduced.
+
+These changes have been committed to the draft PR branch. They have not yet been executed in the Termux environment or verified by CI. They are not approved for production use until the complete test suite and isolated staging migration checks pass.
+
+## 11. Completion definition
 
 The reconciliation is complete only when canonical A1OS contains the approved platform and POS capabilities, retains education and car-wash, uses one identity/RBAC authority, has safe versioned migrations and import-safe startup, passes the required tests, and has verified staging restore evidence.
 
