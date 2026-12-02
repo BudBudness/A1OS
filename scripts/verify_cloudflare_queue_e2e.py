@@ -6,9 +6,16 @@ The task is claimed and completed by this test, not executed by the production e
 """
 import json
 import os
+from pathlib import Path
 import sys
 import uuid
+
+# Executing a script by path puts scripts/ on sys.path, not the repository root.
+# Add the root explicitly so this verifier works regardless of runner cwd/PYTHONPATH.
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
 from core.persistence.cloudflare_tasks import CloudflareTaskStore
+
 
 def main():
     url = os.getenv("A1OS_TASK_QUEUE_URL", "").strip()
@@ -41,6 +48,7 @@ def main():
     except Exception as exc:
         print(f"FAIL: {type(exc).__name__}: {exc}", file=sys.stderr)
         return 1
+
 
 if __name__ == "__main__":
     raise SystemExit(main())
