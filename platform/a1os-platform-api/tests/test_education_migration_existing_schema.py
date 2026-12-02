@@ -25,6 +25,8 @@ def test_existing_education_rows_survive_migration_ledger_adoption(tmp_path):
         organization_id = connection.execute(
             "INSERT INTO organizations (code, name, industry) VALUES ('EDU', 'Education', 'education')"
         ).lastrowid
+        # Recreate the legacy table shape; the canonical schema already creates it.
+        connection.execute("DROP TABLE education_students")
         connection.execute(
             """
             CREATE TABLE education_students (
