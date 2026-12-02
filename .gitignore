@@ -108,3 +108,9 @@ a1os_status_runtime.json
 delivery-final-release-*/
 
 data/state.json
+
+# A1OS local runtime evidence and timestamped recovery copies
+state/termux-controller-status.json
+runtime/a1os-platform-api/staging/
+*.backup-*
+pytest.ini.before-*
