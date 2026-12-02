@@ -42,4 +42,25 @@ describe("A1OS D1 task queue Worker", () => {
     expect((await request("/v1/tasks/a1os-acceptance-" + "a".repeat(32))).status).toBe(503);
   });
 
+
+  it("rejects task IDs that cannot be addressed by task routes", async () => {
+    const response = await worker.fetch(new Request("https://queue.test/v1/tasks", {
+      method: "POST",
+      headers: {
+        authorization: "Bearer test-token",
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({
+        task_id: "invalid/id",
+        target: "staging",
+        role: "smoke",
+        action: "noop",
+        payload: {},
+      }),
+    }), env);
+
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({ error: "Invalid task fields" });
+  });
+
 });

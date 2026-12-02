@@ -106,7 +106,8 @@ async function enqueue(request: Request, env: Env): Promise<Response> {
   const payload = body.payload ?? {};
   const maxAttempts = Number.isInteger(body.max_attempts) ? Number(body.max_attempts) : 3;
   if (!target || target.length > 120 || !role || role.length > 80 ||
-      !action || action.length > 120 || taskId.length > 120 ||
+      !action || action.length > 120 ||
+      !/^[A-Za-z0-9._:-]{1,120}$/.test(taskId) ||
       maxAttempts < 1 || maxAttempts > 20 ||
       payload === null || typeof payload !== "object") {
     return json({ error: "Invalid task fields" }, 400);

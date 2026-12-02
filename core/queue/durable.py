@@ -148,6 +148,7 @@ class DurableQueue:
 
     @staticmethod
     def recover_running(stale_after_seconds=300):
+        stale_after_seconds = max(30, min(int(stale_after_seconds), 86400))
         cloud = _cloud_store()
         if cloud is not None:
             return cloud.recover_stale_tasks(stale_after_seconds=stale_after_seconds)
@@ -160,7 +161,9 @@ class DurableQueue:
                 error='Recovered after process interruption',
                 next_attempt_at=NULL
             WHERE status='running'
+              AND datetime(updated_at) < datetime('now', ? || ' seconds')
             """,
+            ("-" + str(stale_after_seconds),),
         )
         return cur.rowcount
 
