@@ -43,6 +43,13 @@ else
   echo "PORT_OWNERSHIP=BLOCKED ss-not-installed"
 fi
 
+echo "===== DECLARED PROCESS IDENTITY (READ ONLY) ====="
+if python3 "$ROOT/ops/a1os-runtime-identity.py" --config "$ROOT/ops/services.json"; then
+  echo "RUNTIME_PROCESS_IDENTITY=PASS"
+else
+  echo "RUNTIME_PROCESS_IDENTITY=BLOCKED"
+fi
+
 echo "===== LOCAL HEALTH SNAPSHOT ====="
 python3 "$ROOT/ops/a1os-runtime-probe.py" --timeout 2
 
