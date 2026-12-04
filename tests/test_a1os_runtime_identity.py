@@ -13,8 +13,12 @@ SPEC.loader.exec_module(identity)
 
 
 def process(pid, cmd, cwd="/tmp/a1os", exe="/usr/bin/python3"):
+    argv = cmd.split()
+    if argv and argv[0] == "python3":
+        argv[0] = "/usr/bin/python3"
+        cmd = " ".join(argv)
     return {
-        "pid": pid, "argv": cmd.split(), "cmdline": cmd,
+        "pid": pid, "argv": argv, "cmdline": cmd,
         "cwd": cwd, "exe": exe, "starttime": str(pid * 10),
     }
 
@@ -37,6 +41,14 @@ class RuntimeIdentityTests(unittest.TestCase):
         )
         self.assertEqual(result["status"], "verified")
         self.assertEqual(result["pid"], 101)
+
+    def test_accepts_symlinked_executable_via_argv_zero(self):
+        result = identity.verify_service(
+            service(),
+            [process(101, "/usr/bin/python3 -m uvicorn core.api:app --port 3011",
+                     exe="/usr/bin/python3.14")],
+        )
+        self.assertEqual(result["status"], "verified")
 
     def test_rejects_no_matching_process(self):
         result = identity.verify_service(service(), [])
