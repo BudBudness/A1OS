@@ -54,7 +54,13 @@ else
   cat "$IDENTITY_REPORT" 2>/dev/null || true
   echo "PROCESS_IDENTITY=BLOCKED exit=$result"
 fi
-echo "SOCKET_OWNERSHIP=NOT_CLAIMED android-procfs-verification-is-not-kernel-listener-attribution"
+echo "===== RUNTIME SOCKET OWNERSHIP (LSOF + PROCFS IDENTITY) ====="
+if python3 "$ROOT/ops/a1os-socket-owner.py" --config "$ROOT/ops/services.json"; then
+  echo "SOCKET_OWNERSHIP=PASS"
+else
+  result=$?
+  echo "SOCKET_OWNERSHIP=BLOCKED exit=$result"
+fi
 
 echo "===== LOCAL HEALTH SNAPSHOT ====="
 python3 "$ROOT/ops/a1os-runtime-probe.py" --timeout 2
