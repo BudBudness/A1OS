@@ -62,13 +62,25 @@ def verify_service(service: dict, processes: list[dict]) -> dict:
     if not isinstance(identity, dict):
         return {"service": name, "status": "blocked",
                 "reason": "process_identity_not_declared"}
-    required = ("executable", "cwd", "argv_contains")
+    required = ("argv_contains",)
     missing = [key for key in required if key not in identity]
+    if "executable" not in identity and "executable_names" not in identity:
+        missing.append("executable or executable_names")
+    if "cwd" not in identity and "cwd_contains" not in identity:
+        missing.append("cwd or cwd_contains")
     if missing:
         return {"service": name, "status": "blocked",
                 "reason": "identity_contract_incomplete", "missing": missing}
-    expected_exe = os.path.realpath(os.path.expanduser(str(identity["executable"])))
-    expected_cwd = os.path.realpath(os.path.expanduser(str(identity["cwd"])))
+    expected_exe = (
+        os.path.realpath(os.path.expanduser(str(identity["executable"])))
+        if identity.get("executable") else None
+    )
+    executable_names = identity.get("executable_names", [])
+    expected_cwd = (
+        os.path.realpath(os.path.expanduser(str(identity["cwd"])))
+        if identity.get("cwd") else None
+    )
+    cwd_fragments = identity.get("cwd_contains", [])
     fragments = identity["argv_contains"]
     if not isinstance(fragments, list) or not fragments:
         return {"service": name, "status": "blocked",
@@ -76,13 +88,34 @@ def verify_service(service: dict, processes: list[dict]) -> dict:
     matches = [
         process for process in processes
         if (
-            os.path.realpath(process["exe"]) == expected_exe
+            (
+                expected_exe is not None
+                and (
+                    os.path.realpath(process["exe"]) == expected_exe
+                    or (
+                        process.get("argv")
+                        and os.path.realpath(process["argv"][0]) == expected_exe
+                    )
+                )
+            )
             or (
-                process.get("argv")
-                and os.path.realpath(process["argv"][0]) == expected_exe
+                executable_names
+                and (
+                    Path(process["exe"]).name in executable_names
+                    or (
+                        process.get("argv")
+                        and Path(process["argv"][0]).name in executable_names
+                    )
+                )
             )
         )
-        and process["cwd"] == expected_cwd
+        and (
+            (expected_cwd is not None and process["cwd"] == expected_cwd)
+            or (
+                cwd_fragments
+                and all(fragment in process["cwd"] for fragment in cwd_fragments)
+            )
+        )
         and all(fragment in process["cmdline"] for fragment in fragments)
     ]
     if len(matches) != 1:
