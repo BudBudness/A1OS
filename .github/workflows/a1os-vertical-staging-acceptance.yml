@@ -1,6 +1,12 @@
 name: A1OS Vertical Staging Acceptance
 
 on:
+  push:
+    paths:
+      - '.github/workflows/a1os-vertical-staging-acceptance.yml'
+      - 'products/verticals/car-wash/**'
+      - 'products/verticals/legal/**'
+      - 'products/verticals/little-oaks/**'
   workflow_dispatch:
     inputs:
       car_wash_project:
@@ -58,6 +64,7 @@ jobs:
         run: npm ci && npm test && npm run build
 
   live-pages:
+    if: github.event_name == 'workflow_dispatch'
     needs: build-contracts
     runs-on: ubuntu-latest
     environment: staging
