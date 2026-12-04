@@ -75,6 +75,14 @@ class RuntimeIdentityTests(unittest.TestCase):
         self.assertTrue(report["passed"])
         self.assertFalse(report["socket_ownership_verified"])
 
+    def test_external_observer_is_skipped_not_treated_as_local_process(self):
+        report = identity.verify_config(
+            {"services": [service(), {"name": "edge", "type": "observer"}]},
+            [process(101, "python3 -m uvicorn core.api:app --port 3011")],
+        )
+        self.assertTrue(report["passed"])
+        self.assertEqual(report["services"][1]["status"], "skipped")
+
 
 if __name__ == "__main__":
     unittest.main()
