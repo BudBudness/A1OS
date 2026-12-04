@@ -1,6 +1,7 @@
-"""Tests for read-only procfs process identity verification."""
+"""Unittest coverage for read-only procfs process identity verification."""
 import importlib.util
 from pathlib import Path
+import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 SPEC = importlib.util.spec_from_file_location(
@@ -29,50 +30,51 @@ def service():
     }
 
 
-def test_verifies_one_exact_process():
-    result = identity.verify_service(
-        service(), [process(101, "python3 -m uvicorn core.api:app --port 3011")]
-    )
-    assert result["status"] == "verified"
-    assert result["pid"] == 101
+class RuntimeIdentityTests(unittest.TestCase):
+    def test_verifies_one_exact_process(self):
+        result = identity.verify_service(
+            service(), [process(101, "python3 -m uvicorn core.api:app --port 3011")]
+        )
+        self.assertEqual(result["status"], "verified")
+        self.assertEqual(result["pid"], 101)
+
+    def test_rejects_no_matching_process(self):
+        result = identity.verify_service(service(), [])
+        self.assertEqual(result["status"], "blocked")
+        self.assertEqual(result["reason"], "process_identity_not_unique")
+
+    def test_rejects_ambiguous_processes(self):
+        procs = [
+            process(101, "python3 -m uvicorn core.api:app --port 3011"),
+            process(102, "python3 -m uvicorn core.api:app --port 3011"),
+        ]
+        result = identity.verify_service(service(), procs)
+        self.assertEqual(result["status"], "blocked")
+        self.assertEqual(result["matches"], 2)
+
+    def test_rejects_wrong_working_directory(self):
+        result = identity.verify_service(
+            service(),
+            [process(101, "python3 -m uvicorn core.api:app --port 3011",
+                     cwd="/tmp/other")],
+        )
+        self.assertEqual(result["status"], "blocked")
+
+    def test_rejects_incomplete_identity_contract(self):
+        result = identity.verify_service(
+            {"name": "broken", "process_identity": {"executable": "python3"}}, []
+        )
+        self.assertEqual(result["status"], "blocked")
+        self.assertEqual(result["reason"], "identity_contract_incomplete")
+
+    def test_report_never_claims_socket_ownership(self):
+        report = identity.verify_config(
+            {"services": [service()]},
+            [process(101, "python3 -m uvicorn core.api:app --port 3011")],
+        )
+        self.assertTrue(report["passed"])
+        self.assertFalse(report["socket_ownership_verified"])
 
 
-def test_rejects_no_matching_process():
-    result = identity.verify_service(service(), [])
-    assert result["status"] == "blocked"
-    assert result["reason"] == "process_identity_not_unique"
-
-
-def test_rejects_ambiguous_processes():
-    procs = [
-        process(101, "python3 -m uvicorn core.api:app --port 3011"),
-        process(102, "python3 -m uvicorn core.api:app --port 3011"),
-    ]
-    result = identity.verify_service(service(), procs)
-    assert result["status"] == "blocked"
-    assert result["matches"] == 2
-
-
-def test_rejects_wrong_working_directory():
-    result = identity.verify_service(
-        service(),
-        [process(101, "python3 -m uvicorn core.api:app --port 3011", cwd="/tmp/other")],
-    )
-    assert result["status"] == "blocked"
-
-
-def test_rejects_incomplete_identity_contract():
-    result = identity.verify_service(
-        {"name": "broken", "process_identity": {"executable": "python3"}}, []
-    )
-    assert result["status"] == "blocked"
-    assert result["reason"] == "identity_contract_incomplete"
-
-
-def test_report_never_claims_socket_ownership():
-    report = identity.verify_config(
-        {"services": [service()]},
-        [process(101, "python3 -m uvicorn core.api:app --port 3011")],
-    )
-    assert report["passed"] is True
-    assert report["socket_ownership_verified"] is False
+if __name__ == "__main__":
+    unittest.main()
