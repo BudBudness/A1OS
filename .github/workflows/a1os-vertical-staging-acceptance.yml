@@ -1,0 +1,118 @@
+name: A1OS Vertical Staging Acceptance
+
+on:
+  workflow_dispatch:
+    inputs:
+      car_wash_project:
+        description: Existing Cloudflare Pages staging project slug for Car Wash
+        required: true
+        type: string
+      legal_project:
+        description: Existing Cloudflare Pages staging project slug for Legal
+        required: true
+        type: string
+      little_oaks_project:
+        description: Existing Cloudflare Pages staging project slug for Little Oaks
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: a1os-vertical-staging-acceptance
+  cancel-in-progress: false
+
+jobs:
+  build-contracts:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        vertical: [car-wash, legal, little-oaks]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22
+      - name: Verify Car Wash
+        if: matrix.vertical == 'car-wash'
+        working-directory: products/verticals/car-wash
+        run: npm install --no-audit --no-fund && npm test && npm run build
+      - name: Verify Legal frontend and Worker
+        if: matrix.vertical == 'legal'
+        run: |
+          cd products/verticals/legal
+          npm install --no-audit --no-fund
+          npm test
+          npm run build
+          cd worker
+          npm install --no-audit --no-fund
+          npm test
+          npx wrangler deploy --dry-run
+      - name: Verify Little Oaks
+        if: matrix.vertical == 'little-oaks'
+        working-directory: products/verticals/little-oaks
+        run: npm ci && npm test && npm run build
+
+  live-pages:
+    needs: build-contracts
+    runs-on: ubuntu-latest
+    environment: staging
+    env:
+      CLOUDFLARE_ACCOUNT_ID: d9be8d8a7f91cb703d7c6210ef413c6a
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+    steps:
+      - name: Verify existing staging Pages projects and live deployments
+        env:
+          CAR_WASH_PROJECT: ${{ inputs.car_wash_project }}
+          LEGAL_PROJECT: ${{ inputs.legal_project }}
+          LITTLE_OAKS_PROJECT: ${{ inputs.little_oaks_project }}
+        run: |
+          set -euo pipefail
+          test -n "$CLOUDFLARE_API_TOKEN" || { echo "Missing staging Cloudflare credential"; exit 2; }
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          const account=process.env.CLOUDFLARE_ACCOUNT_ID;
+          const token=process.env.CLOUDFLARE_API_TOKEN;
+          const projects=[
+            ["car-wash",process.env.CAR_WASH_PROJECT],
+            ["legal",process.env.LEGAL_PROJECT],
+            ["little-oaks",process.env.LITTLE_OAKS_PROJECT]
+          ];
+          assert.ok(projects.every(([,name])=>name?.trim()),"all three existing Pages project slugs are required");
+          assert.equal(new Set(projects.map(([,name])=>name)).size,3,"each vertical must use a distinct Pages project");
+          const api=async path=>{
+            const response=await fetch("https://api.cloudflare.com/client/v4/accounts/"+account+path,{
+              headers:{authorization:"Bearer "+token},
+              signal:AbortSignal.timeout(20000)
+            });
+            assert.equal(response.status,200,"Cloudflare API returned HTTP "+response.status+" for "+path);
+            const body=await response.json();
+            assert.equal(body.success,true,"Cloudflare API reported failure for "+path);
+            return body.result;
+          };
+          for(const [vertical,name] of projects){
+            const project=await api("/pages/projects/"+encodeURIComponent(name));
+            assert.equal(project.name,name,"Pages project identity mismatch");
+            const domains=project.domains??[];
+            assert.ok(domains.length>0,vertical+" has no configured Pages domains");
+            const deployment=project.latest_deployment;
+            assert.ok(deployment?.url,vertical+" has no latest deployment URL");
+            const candidates=[...new Set([deployment.url,...domains.map(domain=>"https://"+domain)])];
+            let healthy=false;
+            for(const url of candidates){
+              const response=await fetch(url,{redirect:"follow",signal:AbortSignal.timeout(20000)});
+              const type=response.headers.get("content-type")??"";
+              if(response.status===200 && type.includes("text/html")){
+                healthy=true;
+                console.log("LIVE_STAGING=PASS vertical="+vertical+" project="+name+" url="+url);
+                break;
+              }
+            }
+            assert.ok(healthy,vertical+" deployed Pages endpoint did not return HTTP 200 HTML");
+          }
+          console.log("VERTICAL_LIVE_STAGING=PASS");
+          NODE
