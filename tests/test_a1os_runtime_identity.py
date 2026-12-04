@@ -79,6 +79,26 @@ class RuntimeIdentityTests(unittest.TestCase):
         self.assertEqual(result["status"], "blocked")
         self.assertEqual(result["reason"], "identity_contract_incomplete")
 
+    def test_matches_runit_service_by_service_cwd_and_command(self):
+        little_oaks = {
+            "name": "little-oaks",
+            "process_identity": {
+                "executable_names": ["python3"],
+                "cwd_contains": ["/service/"],
+                "argv_contains": [
+                    "-m http.server 3012", "--bind 127.0.0.1",
+                    "products/verticals/little-oaks",
+                ],
+            },
+        }
+        proc = process(
+            301, "python3 -m http.server 3012 --bind 127.0.0.1 "
+                 "--directory /home/user/A1OS/products/verticals/little-oaks",
+            cwd="/home/user/.termux/service/little-oaks",
+        )
+        result = identity.verify_service(little_oaks, [proc])
+        self.assertEqual(result["status"], "verified")
+
     def test_report_never_claims_socket_ownership(self):
         report = identity.verify_config(
             {"services": [service()]},
