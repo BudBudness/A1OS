@@ -23,7 +23,7 @@ def _read_process(pid: int, proc_root: Path) -> dict | None:
     root = proc_root / str(pid)
     try:
         raw = (root / "cmdline").read_bytes()
-        argv = [part.decode("utf-8", "replace") for part in raw.split(b"\\0") if part]
+        argv = [part.decode("utf-8", "replace") for part in raw.split(b"\0") if part]
         if not argv:
             return None
         cwd = os.readlink(root / "cwd")
