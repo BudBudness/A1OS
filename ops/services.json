@@ -22,7 +22,8 @@
           "core.api:app",
           "--port 3011"
         ]
-      }
+      },
+      "port": 3011
     },
     {
       "name": "little-oaks",
@@ -43,7 +44,8 @@
           "--directory",
           "/data/data/com.termux/files/home/A1OS_RESTORED/products/verticals/little-oaks"
         ]
-      }
+      },
+      "port": 3012
     },
     {
       "name": "platform-api",
@@ -66,7 +68,8 @@
           "--port 3013",
           "--workers 1"
         ]
-      }
+      },
+      "port": 3013
     },
     {
       "name": "cloudflare-edge-observer",
