@@ -12,7 +12,16 @@ import subprocess
 import sys
 from pathlib import Path
 
-from a1os_runtime_identity import inspect_processes, verify_service
+import importlib.util
+
+_IDENTITY_PATH = Path(__file__).with_name("a1os-runtime-identity.py")
+_SPEC = importlib.util.spec_from_file_location("a1os_runtime_identity", _IDENTITY_PATH)
+if _SPEC is None or _SPEC.loader is None:
+    raise RuntimeError("runtime_identity_module_unavailable")
+_IDENTITY = importlib.util.module_from_spec(_SPEC)
+_SPEC.loader.exec_module(_IDENTITY)
+inspect_processes = _IDENTITY.inspect_processes
+verify_service = _IDENTITY.verify_service
 
 
 def listener_pids(port: int, runner=subprocess.run) -> list[int]:
@@ -77,7 +86,6 @@ def main() -> int:
     args = parser.parse_args()
     try:
         config = json.loads(args.config.read_text(encoding="utf-8"))
-        from a1os_runtime_identity import inspect_processes
         processes = inspect_processes(args.proc_root)
         report = verify(config, processes)
     except (OSError, json.JSONDecodeError, ValueError) as exc:
