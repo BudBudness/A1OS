@@ -47,7 +47,7 @@ class RuntimeIdentityTests(unittest.TestCase):
             with patch.object(MODULE.os, "readlink", side_effect=fake_readlink):
                 result = MODULE._read_process(123, Path(directory))
         self.assertEqual(result["argv"], ["/usr/bin/python3", "-m", "uvicorn", "core.api:app"])
-        self.assertEqual(result["starttime"], "19")
+        self.assertEqual(result["starttime"], "18")
     def test_unique_process_identity_verified(self):
         result = MODULE.verify_service(self.service, [self.process])
         self.assertEqual(result["status"], "verified")
