@@ -67,7 +67,7 @@ def verify_service(service: dict, processes: list[dict]) -> dict:
     if missing:
         return {"service": name, "status": "blocked",
                 "reason": "identity_contract_incomplete", "missing": missing}
-    expected_exe = str(identity["executable"])
+    expected_exe = os.path.realpath(os.path.expanduser(str(identity["executable"])))
     expected_cwd = os.path.realpath(os.path.expanduser(str(identity["cwd"])))
     fragments = identity["argv_contains"]
     if not isinstance(fragments, list) or not fragments:
@@ -75,7 +75,13 @@ def verify_service(service: dict, processes: list[dict]) -> dict:
                 "reason": "argv_contains_must_be_nonempty_list"}
     matches = [
         process for process in processes
-        if Path(process["exe"]).name == Path(expected_exe).name
+        if (
+            os.path.realpath(process["exe"]) == expected_exe
+            or (
+                process.get("argv")
+                and os.path.realpath(process["argv"][0]) == expected_exe
+            )
+        )
         and process["cwd"] == expected_cwd
         and all(fragment in process["cmdline"] for fragment in fragments)
     ]
