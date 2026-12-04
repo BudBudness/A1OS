@@ -43,6 +43,19 @@ else
   echo "PORT_OWNERSHIP=BLOCKED ss-not-installed"
 fi
 
+echo "===== RUNTIME PROCESS IDENTITY (PROCFS ONLY) ====="
+IDENTITY_REPORT="$HOME/.cache/a1os/runtime-process-identity.json"
+mkdir -p "$(dirname "$IDENTITY_REPORT")"
+if python3 "$ROOT/ops/a1os-runtime-identity.py" --config "$ROOT/ops/services.json" > "$IDENTITY_REPORT"; then
+  cat "$IDENTITY_REPORT"
+  echo "PROCESS_IDENTITY=PASS"
+else
+  result=$?
+  cat "$IDENTITY_REPORT" 2>/dev/null || true
+  echo "PROCESS_IDENTITY=BLOCKED exit=$result"
+fi
+echo "SOCKET_OWNERSHIP=NOT_CLAIMED android-procfs-verification-is-not-kernel-listener-attribution"
+
 echo "===== LOCAL HEALTH SNAPSHOT ====="
 python3 "$ROOT/ops/a1os-runtime-probe.py" --timeout 2
 
