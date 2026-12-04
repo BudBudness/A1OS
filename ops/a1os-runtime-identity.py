@@ -94,13 +94,17 @@ def verify_config(config: dict, processes: list[dict]) -> dict:
     services = config.get("services")
     if not isinstance(services, list) or not services:
         raise IdentityError("services must be a non-empty list")
-    results = [verify_service(service, processes) for service in services]
+    managed = [service for service in services if service.get("type") != "observer"]
+    skipped = [{"service": service.get("name", "<unnamed>"),
+                "status": "skipped", "reason": "external_observer"}
+               for service in services if service.get("type") == "observer"]
+    results = [verify_service(service, processes) for service in managed]
     return {
         "schema": "a1os.runtime-process-identity/v1",
         "scope": "procfs-process-identity-only",
         "socket_ownership_verified": False,
-        "passed": all(item["status"] == "verified" for item in results),
-        "services": results,
+        "passed": bool(results) and all(item["status"] == "verified" for item in results),
+        "services": results + skipped,
     }
 
 
