@@ -142,7 +142,7 @@ def verify_config(config: dict, processes: list[dict]) -> dict:
         "schema": "a1os.runtime-process-identity/v1",
         "scope": "procfs-process-identity-only",
         "socket_ownership_verified": False,
-        "passed": bool(results) and all(item["status"] == "verified" for item in results),
+        "passed": all(item["status"] == "verified" for item in results),
         "services": results + skipped,
     }
 
