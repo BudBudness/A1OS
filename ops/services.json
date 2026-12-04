@@ -10,7 +10,16 @@
       "adapter": [
         "ops/adapters/restart-core.sh"
       ],
-      "boot_order": 10
+      "boot_order": 10,
+      "process_identity": {
+        "executable": "/data/data/com.termux/files/usr/bin/python3",
+        "cwd": "/data/data/com.termux/files/home/A1OS",
+        "argv_contains": [
+          "-m uvicorn core.api:app",
+          "--host 127.0.0.1",
+          "--port 3011"
+        ]
+      }
     },
     {
       "name": "platform-api",
@@ -20,7 +29,17 @@
       "adapter": [
         "ops/adapters/restart-platform-api.sh"
       ],
-      "boot_order": 30
+      "boot_order": 30,
+      "process_identity": {
+        "executable": "/data/data/com.termux/files/home/A1OS_RESTORED/.private/platform/a1os-platform-api/api/.venv/bin/python",
+        "cwd": "/data/data/com.termux/files/home/A1OS_RESTORED/.private/platform/a1os-platform-api/api",
+        "argv_contains": [
+          "-m uvicorn app:app",
+          "--host 127.0.0.1",
+          "--port 3013",
+          "--workers 1"
+        ]
+      }
     },
     {
       "name": "cloudflare-edge-observer",
