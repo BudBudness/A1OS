@@ -182,7 +182,7 @@ def pidfd_listener_fds(pid: int, port: int, proc_root: Path = Path("/proc"),
             evidence.update(status="unavailable", reason="process_fd_link_unreadable",
                             detail=f"{type(exc).__name__}: {exc}")
             return None
-        if not re.fullmatch(r"socket:\\[\\d+\\]", target):
+        if not re.fullmatch(r"socket:\[\d+\]", target):
             continue
         candidates += 1
         try:
