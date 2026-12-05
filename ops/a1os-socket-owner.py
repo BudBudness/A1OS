@@ -269,6 +269,7 @@ def verify(config: dict, processes: list[dict], runner=subprocess.run,
                     ownership_method = "lsof-listener-pid"
             except (OSError, subprocess.TimeoutExpired, RuntimeError) as exc:
                 evidence["lsof"] = {"status": "unavailable", "detail": f"{type(exc).__name__}: {exc}"}
+        pids = pids or []
         if len(pids) != 1:
             results.append({"service": service.get("name"), "port": port,
                             "status": "blocked", "reason": "listener_ownership_unverified",
