@@ -1,0 +1,115 @@
+name: A1OS Isolated Vertical Staging Preflight
+
+on:
+  push:
+    branches:
+      - staging/vertical-isolation-preflight
+    paths:
+      - "products/verticals/**"
+      - ".github/workflows/a1os-isolated-vertical-staging.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: a1os-isolated-vertical-staging
+  cancel-in-progress: false
+
+jobs:
+  frontend:
+    name: Build and test ${{ matrix.vertical }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - vertical: car-wash
+            directory: products/verticals/car-wash
+            install: npm install --no-audit --no-fund
+          - vertical: legal
+            directory: products/verticals/legal
+            install: npm install --no-audit --no-fund
+          - vertical: little-oaks
+            directory: products/verticals/little-oaks
+            install: npm ci
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install dependencies
+        working-directory: ${{ matrix.directory }}
+        run: ${{ matrix.install }}
+      - name: Run tests
+        working-directory: ${{ matrix.directory }}
+        run: npm test
+      - name: Build frontend
+        working-directory: ${{ matrix.directory }}
+        run: npm run build
+      - name: Preserve isolated build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: a1os-staging-${{ matrix.vertical }}-${{ github.sha }}
+          path: ${{ matrix.directory }}/dist
+          if-no-files-found: error
+          retention-days: 3
+
+  legal-worker:
+    name: Build and test Legal Worker (local only)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: products/verticals/legal/worker
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Build Legal frontend assets required by Worker
+        working-directory: products/verticals/legal
+        run: |
+          npm install --no-audit --no-fund
+          npm run build
+      - run: npm install --no-audit --no-fund
+      - run: npm test
+      - name: Validate Worker bundle without deploying
+        run: npx wrangler deploy --dry-run
+
+  staging-scope:
+    name: Verify staging isolation boundaries
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Assert verticals do not declare production deployment
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          expected = {
+              "car-wash": Path("products/verticals/car-wash/A1OS_VERTICAL.json"),
+              "little-oaks": Path("products/verticals/little-oaks/A1OS_DEPLOYMENT.json"),
+          }
+          for name, path in expected.items():
+              data = json.loads(path.read_text())
+              deployment = data.get("deployment", {})
+              assert deployment.get("mode") == "managed", f"{name}: unexpected deployment mode"
+              print(f"PASS: {name} managed deployment contract")
+          legal = Path("products/verticals/legal/worker/wrangler.toml").read_text()
+          assert "00000000000000000000000000000000" in legal, "Legal staging D1 must be explicitly provisioned before deployment"
+          assert "REPLACE_WITH_" in legal, "Legal Cloudflare Access placeholders must remain explicit until configured"
+          print("BLOCKED AS EXPECTED: Legal Worker has placeholder D1/Access configuration; no remote deploy attempted")
+          charity = Path("products/verticals/charity/deployments/stramoswisdomcharityorg/PRODUCT.md")
+          assert charity.exists(), "Charity product registration is missing"
+          print("PASS: Charity source is maintained in BudBudness/StramosWisdomCharityOrg and has its own staging pipeline")
+          PY
+      - name: Explicitly prevent production deployment
+        run: |
+          if grep -RniE 'wrangler pages deploy|wrangler deploy( |$)' .github/workflows/a1os-isolated-vertical-staging.yml | grep -v -- '--dry-run'; then
+            echo "::error::This preflight must not deploy remote resources"
+            exit 1
+          fi
+          echo "PASS: no remote or production deployment command in this workflow"
