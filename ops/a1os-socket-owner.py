@@ -41,7 +41,62 @@ def listener_pids(port: int, runner=subprocess.run) -> list[int]:
     return sorted(set(values))
 
 
-def verify(config: dict, processes: list[dict], runner=subprocess.run) -> dict:
+def proc_listener_pids(port: int, proc_root: Path = Path("/proc")) -> list[int] | None:
+    """Resolve listening socket inodes against process-owned FDs.
+
+    Returns None when procfs does not expose a complete enough view. In that
+    case the caller may try lsof; an empty list means the readable scan found
+    no listener. This never infers ownership from health or process names.
+    """
+    try:
+        pids = [int(p.name) for p in proc_root.iterdir() if p.name.isdigit()]
+    except OSError:
+        return None
+
+    owners = []
+    scanned = 0
+    for pid in pids:
+        fd_dir = proc_root / str(pid) / "fd"
+        net_dir = proc_root / str(pid) / "net"
+        try:
+            socket_inodes = set()
+            for fd in fd_dir.iterdir():
+                try:
+                    target = __import__("os").readlink(fd)
+                except FileNotFoundError:
+                    continue
+                match = __import__("re").fullmatch(r"socket:\\[(\\d+)\\]", target)
+                if match:
+                    socket_inodes.add(match.group(1))
+            tables = []
+            for name in ("tcp", "tcp6"):
+                table = net_dir / name
+                if table.exists():
+                    tables.append(table.read_text(encoding="ascii"))
+            if not tables:
+                continue
+            scanned += 1
+        except (OSError, PermissionError):
+            return None
+
+        for content in tables:
+            for line in content.splitlines()[1:]:
+                fields = line.split()
+                if len(fields) < 10 or fields[3] != "0A":
+                    continue
+                try:
+                    local_port = int(fields[1].rsplit(":", 1)[1], 16)
+                except (ValueError, IndexError):
+                    continue
+                if local_port == port and fields[9] in socket_inodes:
+                    owners.append(pid)
+    if scanned == 0:
+        return None
+    return sorted(set(owners))
+
+
+def verify(config: dict, processes: list[dict], runner=subprocess.run,
+           proc_root: Path = Path("/proc")) -> dict:
     results = []
     for service in config.get("services", []):
         if service.get("type") == "observer":
@@ -51,12 +106,16 @@ def verify(config: dict, processes: list[dict], runner=subprocess.run) -> dict:
             results.append({"service": service.get("name"), "status": "blocked",
                             "reason": "port_not_declared"})
             continue
-        try:
-            pids = listener_pids(port, runner)
-        except (OSError, subprocess.TimeoutExpired, RuntimeError) as exc:
-            results.append({"service": service.get("name"), "port": port,
-                            "status": "blocked", "reason": str(exc)})
-            continue
+        pids = proc_listener_pids(port, proc_root)
+        ownership_method = "procfs-fd-to-tcp-inode"
+        if pids is None:
+            try:
+                pids = listener_pids(port, runner)
+                ownership_method = "lsof-listener-pid"
+            except (OSError, subprocess.TimeoutExpired, RuntimeError) as exc:
+                results.append({"service": service.get("name"), "port": port,
+                                "status": "blocked", "reason": str(exc)})
+                continue
         identity = verify_service(service, processes)
         expected_pid = identity.get("pid") if identity.get("status") == "verified" else None
         if len(pids) != 1:
@@ -69,11 +128,11 @@ def verify(config: dict, processes: list[dict], runner=subprocess.run) -> dict:
                             "listener_pids": pids, "process_identity": identity})
         else:
             results.append({"service": service.get("name"), "port": port,
-                            "status": "verified", "pid": pids[0],
+                            "status": "verified", "pid": pids[0], "ownership_method": ownership_method,
                             "process_identity": identity})
     return {
         "schema": "a1os.runtime-socket-ownership/v1",
-        "method": "lsof-listener-pid-cross-checked-against-procfs-identity",
+        "method": "procfs-fd-tcp-inode-or-lsof-cross-checked-against-procfs-identity",
         "passed": bool(results) and all(x["status"] == "verified" for x in results),
         "services": results,
     }
