@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -62,10 +64,10 @@ def proc_listener_pids(port: int, proc_root: Path = Path("/proc")) -> list[int] 
             socket_inodes = set()
             for fd in fd_dir.iterdir():
                 try:
-                    target = __import__("os").readlink(fd)
+                    target = os.readlink(fd)
                 except FileNotFoundError:
                     continue
-                match = __import__("re").fullmatch(r"socket:\\[(\\d+)\\]", target)
+                match = re.fullmatch(r"socket:\\[(\\d+)\\]", target)
                 if match:
                     socket_inodes.add(match.group(1))
             tables = []
