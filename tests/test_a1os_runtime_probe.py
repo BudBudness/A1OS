@@ -23,14 +23,20 @@ def test_snapshot_reports_tcp_and_health_separately_without_ownership_claim():
             "http_status": 200,
             "url": url,
         },
+        config={"services": [
+            {"name": "core", "type": "control-plane", "port": 3011, "health_local": "http://127.0.0.1:3011/health"},
+            {"name": "app", "type": "application", "port": 3012, "health_local": "http://127.0.0.1:3012/"},
+            {"name": "api", "type": "application", "port": 3013, "health_local": "http://127.0.0.1:3013/health"},
+            {"name": "observer", "type": "observer"},
+        ]},
     )
 
     assert snapshot["scope"] == "loopback-only"
     assert snapshot["ownership_verified"] is False
-    assert set(snapshot["ports"]) == {"3011", "3012", "3013", "8080"}
+    assert set(snapshot["ports"]) == {"3011", "3012", "3013"}
     assert snapshot["ports"]["3011"]["health"]["http_status"] == 200
-    assert "health" not in snapshot["ports"]["3012"]
-    assert "health" not in snapshot["ports"]["8080"]
+    assert "health" in snapshot["ports"]["3012"]
+    assert "8080" not in snapshot["ports"]
 
 
 def test_tcp_probe_reports_reachability_and_closes_connection(monkeypatch):
@@ -84,3 +90,17 @@ def test_http_probe_reports_error_status_without_body(monkeypatch):
 def test_snapshot_rejects_non_positive_timeout():
     with pytest.raises(ValueError, match="timeout must be positive"):
         probe.collect_snapshot(0)
+
+
+
+def test_local_services_reject_duplicate_ports_and_exclude_observers():
+    config = {"services": [
+        {"name": "core", "type": "control-plane", "port": 3011, "health_local": "http://127.0.0.1:3011/health"},
+        {"name": "observer", "type": "observer", "port": None, "health_local": "external"},
+    ]}
+    assert [item["name"] for item in probe.local_services(config)] == ["core"]
+    config["services"].append(
+        {"name": "duplicate", "type": "application", "port": 3011, "health_local": "http://127.0.0.1:3011/"}
+    )
+    with pytest.raises(ValueError, match="unique ports"):
+        probe.local_services(config)
