@@ -260,13 +260,6 @@ def verify(config: dict, processes: list[dict], runner=subprocess.run,
             if ss_pids:
                 pids = ss_pids
                 ownership_method = "ss-inet-diag-listener-pid"
-        if not pids and ("com.termux" in os.environ.get("PREFIX", "") or os.environ.get("TERMUX_VERSION")):
-            results.append({"service": service.get("name"), "port": port,
-                            "status": "blocked",
-                            "reason": "android_socket_ownership_not_observable",
-                            "listener_pids": [], "process_identity": identity,
-                            "ownership_evidence": evidence})
-            continue
         if not pids:
             try:
                 lsof_pids = listener_pids(port, runner)
