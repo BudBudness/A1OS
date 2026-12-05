@@ -2,6 +2,7 @@
 """Fail-closed release gate evaluator for the canonical control plane."""
 from __future__ import annotations
 import argparse
+import datetime as dt
 import json
 import sys
 from pathlib import Path
@@ -35,6 +36,55 @@ REQUIRED = {
     "platform_api_launcher_safety_contract",
 }
 ACCEPTED = {"verified", "ci_verified"}
+RUNTIME_EVIDENCE_MAX_AGE_SECONDS = 900
+
+
+def runtime_evidence_valid(path: Path, *, now: dt.datetime | None = None) -> tuple[bool, str]:
+    """Validate fresh combined supervision, health and listener-owner evidence."""
+    try:
+        report = json.loads(path.read_text(encoding="utf-8"))
+        observed = dt.datetime.fromisoformat(report["observed_at_utc"].replace("Z", "+00:00"))
+        current = now or dt.datetime.now(dt.timezone.utc)
+        age = (current - observed).total_seconds()
+        if age < -60 or age > RUNTIME_EVIDENCE_MAX_AGE_SECONDS:
+            return False, "runtime_evidence_stale_or_future"
+        if report.get("schema") != "a1os.runtime-supervision-evidence/v1":
+            return False, "runtime_evidence_schema_invalid"
+        if report.get("passed") is not True or report.get("socket_ownership_verified") is not True:
+            return False, "runtime_evidence_not_passed"
+        services = report.get("services")
+        ownership = report.get("socket_ownership")
+        owned_services = ownership.get("services") if isinstance(ownership, dict) else None
+        if not isinstance(services, list) or not services or not isinstance(owned_services, list):
+            return False, "runtime_evidence_services_missing"
+        service_names = [item.get("service") for item in services if isinstance(item, dict)]
+        owner_names = [item.get("service") for item in owned_services if isinstance(item, dict)]
+        if len(service_names) != len(services) or len(owner_names) != len(owned_services):
+            return False, "runtime_evidence_service_record_invalid"
+        if len(set(service_names)) != len(service_names) or set(service_names) != set(owner_names):
+            return False, "runtime_evidence_service_set_mismatch"
+        owner_map = {item["service"]: item for item in owned_services}
+        for item in services:
+            supervision = item.get("supervision", {})
+            health = item.get("health", {})
+            socket_item = item.get("socket_ownership", {})
+            owner = owner_map[item["service"]]
+            pid = supervision.get("pid")
+            if (
+                item.get("status") != "verified"
+                or supervision.get("status") != "verified"
+                or health.get("status") != "healthy"
+                or socket_item.get("status") != "verified"
+                or owner.get("status") != "verified"
+                or not isinstance(pid, int)
+                or socket_item.get("pid") != pid
+                or owner.get("pid") != pid
+            ):
+                return False, "runtime_evidence_identity_or_health_mismatch"
+        return True, "fresh_runtime_ownership_verified"
+    except (OSError, ValueError, KeyError, TypeError, json.JSONDecodeError):
+        return False, "runtime_evidence_unavailable_or_invalid"
+
 
 def load(path: Path) -> dict:
     data = json.loads(path.read_text(encoding="utf-8"))
@@ -54,6 +104,11 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--manifest", type=Path, default=Path("canonical-control-plane/config/release-gates.json"))
     parser.add_argument("--evaluate", action="store_true")
+    parser.add_argument(
+        "--runtime-evidence",
+        type=Path,
+        default=Path.home() / ".cache" / "a1os" / "final-acceptance" / "runtime-supervision.json",
+    )
     args = parser.parse_args()
     try:
         data = load(args.manifest)
@@ -65,7 +120,15 @@ def main() -> int:
     if not args.evaluate:
         print(f"Release gate manifest: VALID ({len(data['gates'])} gates)")
         return 0
-    gaps = [g for g in data["gates"] if g.get("status") not in ACCEPTED or not g.get("evidence")]
+    gaps = []
+    for gate in data["gates"]:
+        accepted = gate.get("status") in ACCEPTED
+        if gate.get("id") == "runtime_service_ownership":
+            accepted, reason = runtime_evidence_valid(args.runtime_evidence)
+            if not accepted:
+                print(f"RUNTIME OWNERSHIP EVIDENCE: BLOCKED ({reason})")
+        if not accepted or not gate.get("evidence"):
+            gaps.append(gate)
     if gaps or data.get("release_status") != "READY" or data.get("production_deployment_enabled") is not True:
         for gate in gaps:
             print(f"BLOCKED: {gate['id']} status={gate.get('status')} evidence={gate.get('evidence')}")
