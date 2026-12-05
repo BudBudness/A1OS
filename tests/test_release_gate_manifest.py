@@ -28,9 +28,16 @@ def test_release_gate_manifest_is_complete_and_remains_blocked():
     assert approval["status"] in EVALUATOR.APPROVAL_ACCEPTED
 
 
-def test_release_evaluator_fails_closed_for_unverified_runtime_gates():
+def test_release_evaluator_fails_closed_for_unverified_runtime_gates(tmp_path):
+    missing_evidence = tmp_path / "runtime-supervision.json"
     result = subprocess.run(
-        [sys.executable, str(EVALUATOR_PATH), "--evaluate"],
+        [
+            sys.executable,
+            str(EVALUATOR_PATH),
+            "--evaluate",
+            "--runtime-evidence",
+            str(missing_evidence),
+        ],
         cwd=ROOT,
         capture_output=True,
         text=True,
