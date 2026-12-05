@@ -116,8 +116,8 @@ def verify(config: dict, processes: list[dict], runner=subprocess.run,
             # is therefore not conclusive; cross-check with lsof before failing.
             try:
                 lsof_pids = listener_pids(port, runner)
+                pids = lsof_pids
                 if lsof_pids:
-                    pids = lsof_pids
                     ownership_method = "lsof-listener-pid-after-empty-procfs-scan"
             except (OSError, subprocess.TimeoutExpired, RuntimeError) as exc:
                 results.append({"service": service.get("name"), "port": port,
