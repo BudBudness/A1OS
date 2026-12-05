@@ -97,13 +97,20 @@ def process_start_epoch(pid: int, start_ticks: str, proc_root: Path) -> float | 
     without depending on that optional stat field.
     """
     try:
-        uptime_seconds = float((proc_root / "uptime").read_text().split()[0])
         ticks = int(start_ticks)
         ticks_per_second = int(os.sysconf("SC_CLK_TCK"))
-        if uptime_seconds < 0 or ticks < 0 or ticks_per_second <= 0:
+        if ticks < 0 or ticks_per_second <= 0:
             return None
-        return time.time() - (uptime_seconds - ticks / ticks_per_second)
-    except (OSError, ValueError, IndexError, KeyError):
+        try:
+            # Some Android kernels deny reads of /proc/uptime to app UIDs.
+            # CLOCK_BOOTTIME exposes the same boot-relative clock via clock_gettime.
+            boot_elapsed = float((proc_root / "uptime").read_text().split()[0])
+        except OSError:
+            boot_elapsed = time.clock_gettime(time.CLOCK_BOOTTIME)
+        if boot_elapsed < 0:
+            return None
+        return time.time() - boot_elapsed + ticks / ticks_per_second
+    except (OSError, ValueError, IndexError, KeyError, AttributeError):
         return None
 
 
