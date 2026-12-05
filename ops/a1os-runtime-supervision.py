@@ -28,6 +28,14 @@ _SPEC.loader.exec_module(_IDENTITY)
 inspect_processes = _IDENTITY.inspect_processes
 verify_service = _IDENTITY.verify_service
 
+_SOCKET_OWNER_PATH = Path(__file__).with_name("a1os-socket-owner.py")
+_SOCKET_SPEC = importlib.util.spec_from_file_location("a1os_socket_owner", _SOCKET_OWNER_PATH)
+if _SOCKET_SPEC is None or _SOCKET_SPEC.loader is None:
+    raise RuntimeError("socket_owner_module_unavailable")
+_SOCKET_OWNER = importlib.util.module_from_spec(_SOCKET_SPEC)
+_SOCKET_SPEC.loader.exec_module(_SOCKET_OWNER)
+verify_socket_ownership = _SOCKET_OWNER.verify
+
 RUN_STATUS = re.compile(r"^run:\s+([^:]+):\s+\(pid\s+(\d+)\)")
 LAUNCH = re.compile(r"^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ) launched uvicorn core\.api:app pid (\d+)$")
 HEALTH = re.compile(r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ PASS core healthy .* pid (\d+)$")
@@ -184,7 +192,7 @@ def verify_core(service: dict, processes: list[dict], proc_root: Path, root: Pat
 
 def verify(config: dict, root: Path, proc_root: Path = Path("/proc"),
            runit_root: Path | None = None, runner=subprocess.run,
-           opener=urlopen) -> dict:
+           opener=urlopen, socket_verifier=None) -> dict:
     services = config.get("services")
     if not isinstance(services, list) or not services:
         raise ValueError("services must be a non-empty list")
@@ -207,9 +215,32 @@ def verify(config: dict, root: Path, proc_root: Path = Path("/proc"),
         health = probe_health(service.get("health_local", ""), opener)
         results.append({"service": service.get("name"), "supervision": supervision, "health": health,
                         "status": "verified" if supervision["status"] == "verified" and health["status"] == "healthy" else "blocked"})
+    ownership_check = socket_verifier or verify_socket_ownership
+    ownership = ownership_check(config, processes, runner=runner, proc_root=proc_root)
+    ownership_by_name = {
+        item.get("service"): item
+        for item in ownership.get("services", [])
+        if isinstance(item, dict)
+    }
+    ownership_verified = bool(results) and ownership.get("passed") is True
+    for result in results:
+        item = ownership_by_name.get(result["service"])
+        supervision_pid = result.get("supervision", {}).get("pid")
+        matches = (
+            isinstance(item, dict)
+            and item.get("status") == "verified"
+            and isinstance(supervision_pid, int)
+            and item.get("pid") == supervision_pid
+        )
+        result["socket_ownership"] = item or {"status": "blocked", "reason": "ownership_evidence_missing"}
+        if not matches:
+            result["status"] = "blocked"
+            ownership_verified = False
     return {"schema": "a1os.runtime-supervision-evidence/v1",
-            "method": "runit-parent-chain-or-guarded-launch-record-plus-procfs-starttime-and-http-health",
-            "socket_ownership_verified": False, "passed": bool(results) and all(x["status"] == "verified" for x in results),
+            "method": "runit-parent-chain-or-guarded-launch-record-plus-procfs-starttime-http-health-and-verified-listener-pid",
+            "socket_ownership_verified": ownership_verified,
+            "socket_ownership": ownership,
+            "passed": bool(results) and ownership_verified and all(x["status"] == "verified" for x in results),
             "services": results}
 
 
