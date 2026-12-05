@@ -161,34 +161,36 @@ def duplicate_process_fd(pid: int, target_fd: int) -> int:
 
 def pidfd_listener_fds(pid: int, port: int, proc_root: Path = Path("/proc"),
                        duplicator=duplicate_process_fd, evidence: dict | None = None) -> list[int] | None:
-    """Inspect the target PID's actual socket FDs for a bound TCP LISTEN socket.
-
-    Unlike /proc/net or inet_diag, this asks the owning process kernel FD
-    directly for SO_ACCEPTCONN and getsockname. None means Android/kernel
-    policy denied pidfd_getfd or the proc FD view was incomplete.
-    """
+    """Inspect target-process socket FDs and retain precise access diagnostics."""
     evidence = evidence if evidence is not None else {}
     fd_dir = proc_root / str(pid) / "fd"
     try:
         entries = list(fd_dir.iterdir())
     except OSError as exc:
-        evidence.update(status="unavailable", reason="process_fd_directory_unreadable", detail=f"{type(exc).__name__}: {exc}")
+        evidence.update(status="unavailable", reason="process_fd_directory_unreadable",
+                        detail=f"{type(exc).__name__}: {exc}")
         return None
     listeners: list[int] = []
     inspected = 0
-    evidence["socket_fd_candidates"] = 0
+    candidates = 0
     for entry in entries:
         try:
             target = os.readlink(entry)
         except FileNotFoundError:
             continue
-        except OSError:
+        except OSError as exc:
+            evidence.update(status="unavailable", reason="process_fd_link_unreadable",
+                            detail=f"{type(exc).__name__}: {exc}")
             return None
-        if not re.fullmatch(r"socket:\[\d+\]", target):
+        if not re.fullmatch(r"socket:\\[\\d+\\]", target):
             continue
+        candidates += 1
         try:
             remote_fd = duplicator(pid, int(entry.name))
-        except OSError:
+        except OSError as exc:
+            evidence.update(status="unavailable", reason="pidfd_getfd_denied_or_unsupported",
+                            errno=exc.errno, detail=f"{type(exc).__name__}: {exc}",
+                            socket_fd_candidates=candidates)
             return None
         try:
             sock = socket.socket(fileno=remote_fd)
@@ -200,13 +202,22 @@ def pidfd_listener_fds(pid: int, port: int, proc_root: Path = Path("/proc"),
                     listeners.append(int(entry.name))
             finally:
                 sock.close()
-        except OSError:
+        except OSError as exc:
+            evidence.update(status="unavailable", reason="duplicated_socket_inspection_failed",
+                            detail=f"{type(exc).__name__}: {exc}",
+                            socket_fd_candidates=candidates, inspected_socket_fds=inspected)
             return None
-    evidence.update(status="verified" if listeners else ("no_listener_on_expected_port" if inspected else "unavailable"), inspected_socket_fds=inspected, listener_fds=sorted(listeners))
+    evidence.update(
+        status="listener_found" if listeners else ("no_listener_on_expected_port" if inspected else "unavailable"),
+        socket_fd_candidates=candidates,
+        inspected_socket_fds=inspected,
+        listener_fds=sorted(listeners),
+    )
     if inspected == 0:
         evidence.setdefault("reason", "no_readable_socket_fds")
         return None
     return sorted(listeners)
+
 
 def verify(config: dict, processes: list[dict], runner=subprocess.run,
            proc_root: Path = Path("/proc")) -> dict:
