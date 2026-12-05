@@ -59,7 +59,7 @@ def ss_listener_pids(port: int, runner=subprocess.run) -> list[int] | None:
         )
     except (OSError, subprocess.TimeoutExpired):
         return None
-    if result.returncode != 0:
+    if result.returncode != 0 or not (result.stdout or "").strip():
         return None
     owners: list[int] = []
     matched_listener_without_pid = False
@@ -160,20 +160,23 @@ def duplicate_process_fd(pid: int, target_fd: int) -> int:
 
 
 def pidfd_listener_fds(pid: int, port: int, proc_root: Path = Path("/proc"),
-                       duplicator=duplicate_process_fd) -> list[int] | None:
+                       duplicator=duplicate_process_fd, evidence: dict | None = None) -> list[int] | None:
     """Inspect the target PID's actual socket FDs for a bound TCP LISTEN socket.
 
     Unlike /proc/net or inet_diag, this asks the owning process kernel FD
     directly for SO_ACCEPTCONN and getsockname. None means Android/kernel
     policy denied pidfd_getfd or the proc FD view was incomplete.
     """
+    evidence = evidence if evidence is not None else {}
     fd_dir = proc_root / str(pid) / "fd"
     try:
         entries = list(fd_dir.iterdir())
-    except OSError:
+    except OSError as exc:
+        evidence.update(status="unavailable", reason="process_fd_directory_unreadable", detail=f"{type(exc).__name__}: {exc}")
         return None
     listeners: list[int] = []
     inspected = 0
+    evidence["socket_fd_candidates"] = 0
     for entry in entries:
         try:
             target = os.readlink(entry)
@@ -199,7 +202,9 @@ def pidfd_listener_fds(pid: int, port: int, proc_root: Path = Path("/proc"),
                 sock.close()
         except OSError:
             return None
+    evidence.update(status="verified" if listeners else ("no_listener_on_expected_port" if inspected else "unavailable"), inspected_socket_fds=inspected, listener_fds=sorted(listeners))
     if inspected == 0:
+        evidence.setdefault("reason", "no_readable_socket_fds")
         return None
     return sorted(listeners)
 
@@ -216,46 +221,48 @@ def verify(config: dict, processes: list[dict], runner=subprocess.run,
             continue
         identity = verify_service(service, processes)
         expected_pid = identity.get("pid") if identity.get("status") == "verified" else None
-        pids = proc_listener_pids(port, proc_root)
+        evidence = {"procfs": {"status": "unavailable" if pids is None else ("listener_found" if pids else "no_listener_found"),
+                                "listener_pids": pids}}
         ownership_method = "procfs-fd-to-tcp-inode"
+        pidfd_evidence = {}
         if (not pids) and expected_pid is not None:
-            # pidfd_getfd can inspect SO_ACCEPTCONN on the process's actual
-            # socket FD even when Android denies /proc/net and NETLINK_SOCK_DIAG.
-            listener_fds = pidfd_listener_fds(expected_pid, port, proc_root)
+            # Inspect the declared process's actual socket descriptors. Preserve
+            # the kernel error so Android permission restrictions are diagnosable.
+            listener_fds = pidfd_listener_fds(expected_pid, port, proc_root, evidence=pidfd_evidence)
             if listener_fds:
                 pids = [expected_pid]
                 ownership_method = "pidfd-getfd-so-acceptconn"
+        evidence["pidfd_getfd"] = pidfd_evidence or {"status": "not_attempted", "reason": "process_identity_unverified"}
+        ss_pids = None
         if not pids:
-            # Android app UIDs may be denied /proc/net/tcp. Try kernel socket
-            # diagnostics before lsof; ss can expose PID ownership via inet_diag.
             ss_pids = ss_listener_pids(port, runner)
-            if ss_pids is not None:
+            evidence["ss_inet_diag"] = {"status": "unavailable_or_process_metadata_hidden" if ss_pids is None else ("listener_found" if ss_pids else "no_listener_visible"),
+                                        "listener_pids": ss_pids}
+            if ss_pids:
                 pids = ss_pids
-                if ss_pids:
-                    ownership_method = "ss-inet-diag-listener-pid"
-            elif "com.termux" in os.environ.get("PREFIX", "") or os.environ.get("TERMUX_VERSION"):
-                # Termux/Android builds may ship an lsof binary that crashes
-                # against Android procfs. Do not invoke it as a fallback.
-                results.append({"service": service.get("name"), "port": port,
-                                "status": "blocked",
-                                "reason": "android_ss_process_ownership_unavailable",
-                                "procfs_listener_pids": pids})
-                continue
-            else:
-                try:
-                    lsof_pids = listener_pids(port, runner)
-                    pids = lsof_pids
-                    if lsof_pids:
-                        ownership_method = "lsof-listener-pid"
-                except (OSError, subprocess.TimeoutExpired, RuntimeError) as exc:
-                    results.append({"service": service.get("name"), "port": port,
-                                    "status": "blocked", "reason": str(exc),
-                                    "procfs_listener_pids": pids})
-                    continue
+                ownership_method = "ss-inet-diag-listener-pid"
+        if not pids and ("com.termux" in os.environ.get("PREFIX", "") or os.environ.get("TERMUX_VERSION")):
+            results.append({"service": service.get("name"), "port": port,
+                            "status": "blocked",
+                            "reason": "android_socket_ownership_not_observable",
+                            "listener_pids": [], "process_identity": identity,
+                            "ownership_evidence": evidence})
+            continue
+        if not pids:
+            try:
+                lsof_pids = listener_pids(port, runner)
+                evidence["lsof"] = {"status": "listener_found" if lsof_pids else "no_listener_visible",
+                                    "listener_pids": lsof_pids}
+                pids = lsof_pids
+                if lsof_pids:
+                    ownership_method = "lsof-listener-pid"
+            except (OSError, subprocess.TimeoutExpired, RuntimeError) as exc:
+                evidence["lsof"] = {"status": "unavailable", "detail": f"{type(exc).__name__}: {exc}"}
         if len(pids) != 1:
             results.append({"service": service.get("name"), "port": port,
-                            "status": "blocked", "reason": "listener_count_not_one",
-                            "listener_pids": pids, "process_identity": identity})
+                            "status": "blocked", "reason": "listener_ownership_unverified",
+                            "listener_pids": pids, "process_identity": identity,
+                            "ownership_evidence": evidence})
         elif expected_pid is None or pids[0] != expected_pid:
             results.append({"service": service.get("name"), "port": port,
                             "status": "blocked", "reason": "listener_pid_identity_mismatch",
@@ -266,7 +273,7 @@ def verify(config: dict, processes: list[dict], runner=subprocess.run,
                             "process_identity": identity})
     return {
         "schema": "a1os.runtime-socket-ownership/v1",
-        "method": "procfs-fd-tcp-inode-or-ss-inet-diag-or-lsof-cross-checked-against-procfs-identity",
+        "method": "procfs-fd-tcp-inode-or-pidfd-getfd-or-ss-inet-diag-or-lsof-cross-checked-against-procfs-identity",
         "passed": bool(results) and all(x["status"] == "verified" for x in results),
         "services": results,
     }
