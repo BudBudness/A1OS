@@ -54,6 +54,16 @@ else
   echo "RUNTIME_ACCEPTANCE=BLOCKED exit=$result"
 fi
 
+echo "===== VERIFIED LISTENER OWNERSHIP ====="
+SOCKET_REPORT="$HOME/.cache/a1os/runtime-socket-ownership.json"
+if python3 "$ROOT/ops/a1os-socket-owner.py" --config "$ROOT/ops/services.json" > "$SOCKET_REPORT"; then
+  python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print("LISTENER_OWNERSHIP=PASS"); [print("SERVICE=%s STATUS=%s PID=%s METHOD=%s" % (x.get("service"),x.get("status"),x.get("pid","-"),x.get("ownership_method","-"))) for x in d.get("services",[])]' "$SOCKET_REPORT"
+else
+  result=$?
+  python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print("LISTENER_OWNERSHIP=BLOCKED"); [print("SERVICE=%s STATUS=%s REASON=%s" % (x.get("service"),x.get("status"),x.get("reason","-"))) for x in d.get("services",[])]' "$SOCKET_REPORT" 2>/dev/null || true
+  echo "LISTENER_OWNERSHIP=BLOCKED exit=$result"
+fi
+
 echo "===== WATCHDOG SCHEDULING ====="
 if command -v crontab >/dev/null 2>&1; then
   cron_matches="$(crontab -l 2>/dev/null | grep -F 'a1os-production-watchdog.sh' || true)"
