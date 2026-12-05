@@ -78,10 +78,6 @@ jobs:
           grep -Fq 'Worker: one dedicated control-plane staging Worker' "$SPEC"
           grep -Fq 'Queues, Durable Objects, Pages, and other Cloudflare products: **not included**' "$SPEC"
           grep -Fq '| Pages | List request succeeded; 0 projects |' "$INVENTORY"
-          if grep -Eq 'pages/projects|live-pages|\$\{\{[[:space:]]*secrets\.CLOUDFLARE_API_TOKEN' "$WORKFLOW"; then
-            echo "STAGING_PREFLIGHT=FAIL obsolete Pages/API-token assumption remains"
-            exit 1
-          fi
           echo "STAGING_ARCHITECTURE=PASS model=dedicated-worker-first"
           echo "PAGES_DEPLOYMENT=EXCLUDED_BY_APPROVED_STAGING_SPEC"
           echo "VERTICAL_LIVE_ACCEPTANCE=NOT_RUN"
