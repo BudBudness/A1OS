@@ -10,7 +10,10 @@ import argparse
 import importlib.util
 import json
 import os
+import re
+import shutil
 import socket
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -94,7 +97,80 @@ def probe_connection_handler(
         client.close()
 
 
-def verify(config: dict, processes: list[dict], proc_root: Path = Path("/proc")) -> dict:
+
+def verify_supervision(service: dict, expected_pid: int, root: Path,
+                      runner: Callable = subprocess.run,
+                      which: Callable = shutil.which) -> dict:
+    """Match the process-identity PID to its declared local supervisor record."""
+    name = service.get("name", "<unnamed>")
+    contract = service.get("supervision")
+    if not isinstance(contract, dict):
+        return {"service": name, "status": "blocked",
+                "reason": "supervision_not_declared"}
+
+    kind = contract.get("kind")
+    if kind == "launcher_pidfile":
+        relative = contract.get("pidfile")
+        if not isinstance(relative, str) or not relative:
+            return {"service": name, "status": "blocked",
+                    "reason": "supervision_pidfile_not_declared"}
+        path = (root / relative).resolve()
+        try:
+            raw = path.read_text(encoding="ascii").strip()
+        except OSError as exc:
+            return {"service": name, "status": "blocked",
+                    "reason": "supervision_pidfile_unreadable",
+                    "detail": type(exc).__name__}
+        if not raw.isdigit():
+            return {"service": name, "status": "blocked",
+                    "reason": "supervision_pidfile_invalid"}
+        observed = int(raw)
+        if observed != expected_pid:
+            return {"service": name, "status": "blocked",
+                    "reason": "supervisor_pid_mismatch",
+                    "expected_pid": expected_pid, "observed_pid": observed}
+        return {"service": name, "status": "verified", "kind": kind,
+                "pid": observed, "source": str(path)}
+
+    if kind == "runit":
+        service_name = contract.get("service_name")
+        if not isinstance(service_name, str) or not service_name:
+            return {"service": name, "status": "blocked",
+                    "reason": "runit_service_name_not_declared"}
+        sv = which("sv")
+        if not sv:
+            return {"service": name, "status": "blocked",
+                    "reason": "runit_sv_unavailable"}
+        try:
+            result = runner([sv, "status", service_name], capture_output=True,
+                            text=True, timeout=5, check=False)
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            return {"service": name, "status": "blocked",
+                    "reason": "runit_status_unavailable",
+                    "detail": type(exc).__name__}
+        output = (result.stdout or "").strip()
+        match = re.match(
+            r"^run:\\s*" + re.escape(service_name) + r":\\s*\\(pid\\s+(\\d+)\\)",
+            output,
+        )
+        if result.returncode != 0 or not match:
+            return {"service": name, "status": "blocked",
+                    "reason": "runit_service_not_running",
+                    "status_output": output[:300]}
+        observed = int(match.group(1))
+        if observed != expected_pid:
+            return {"service": name, "status": "blocked",
+                    "reason": "supervisor_pid_mismatch",
+                    "expected_pid": expected_pid, "observed_pid": observed}
+        return {"service": name, "status": "verified", "kind": kind,
+                "service_name": service_name, "pid": observed,
+                "source": "sv status"}
+
+    return {"service": name, "status": "blocked",
+            "reason": "unsupported_supervision_kind", "kind": kind}
+
+
+def verify(config: dict, processes: list[dict], proc_root: Path = Path("/proc"), root: Path = Path.cwd()) -> dict:
     results = []
     for service in config.get("services", []):
         if service.get("type") == "observer":
@@ -116,13 +192,27 @@ def verify(config: dict, processes: list[dict], proc_root: Path = Path("/proc"))
                 "process_identity": identity,
             })
             continue
+        supervision = verify_supervision(service, identity["pid"], root)
+        if supervision.get("status") != "verified":
+            results.append({
+                "service": service.get("name"),
+                "status": "blocked",
+                "reason": "supervisor_process_not_verified",
+                "process_identity": identity,
+                "supervision": supervision,
+                "scope": "supervisor-to-process-contract-only",
+                "listener_ownership_verified": False,
+            })
+            continue
         result = probe_connection_handler(identity["pid"], port, proc_root)
         result["service"] = service.get("name")
         result["process_identity"] = identity
+        result["supervision"] = supervision
+        result["scope"] = "supervised-process-accepted-connection"
         results.append(result)
     return {
         "schema": "a1os.runtime-connection-handling/v1",
-        "scope": "process-accepted-connection-evidence-only",
+        "scope": "supervisor-linked-process-accepted-connection-evidence",
         "passed": bool(results) and all(item["status"] == "verified" for item in results),
         "listener_ownership_verified": False,
         "services": results,
@@ -133,11 +223,13 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", type=Path, default=Path("ops/services.json"))
     parser.add_argument("--proc-root", type=Path, default=Path("/proc"))
+    parser.add_argument("--root", type=Path, default=Path.cwd(),
+                        help="A1OS checkout root for relative supervisor state paths")
     args = parser.parse_args()
     try:
         config = json.loads(args.config.read_text(encoding="utf-8"))
         processes = _IDENTITY.inspect_processes(args.proc_root)
-        report = verify(config, processes, args.proc_root)
+        report = verify(config, processes, args.proc_root, args.root)
     except (OSError, json.JSONDecodeError, ValueError) as exc:
         print(f"CONNECTION HANDLING: BLOCKED: {exc}", file=sys.stderr)
         return 2
