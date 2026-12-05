@@ -161,7 +161,7 @@ def test_verify_blocks_lsof_listener_identity_mismatch():
          patch.object(MODULE, "ss_listener_pids", return_value=None), \
          patch.object(MODULE, "verify_service", return_value=identity):
         report = MODULE.verify(
-            {"services": [service]}, [], runner=fake_runner("42\\n")
+            {"services": [service]}, [], runner=fake_runner("42\n")
         )
     assert report["passed"] is False
     assert report["services"][0]["reason"] == "listener_pid_identity_mismatch"
