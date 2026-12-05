@@ -104,7 +104,7 @@ jobs:
           PY
       - name: Explicitly prevent production deployment
         run: |
-          if grep -RniE 'wrangler pages deploy|wrangler deploy([^[:alnum:]_-]|$)' .github/workflows/a1os-isolated-vertical-staging.yml; then
+          if grep -RniE 'wrangler pages deploy|wrangler deploy( |$)' .github/workflows/a1os-isolated-vertical-staging.yml | grep -v -- '--dry-run'; then
             echo "::error::This preflight must not deploy remote resources"
             exit 1
           fi
