@@ -154,8 +154,27 @@ async def health():
 
 @app.get("/ready")
 async def ready():
+    snapshot = health_snapshot()
+    database = snapshot.get("database", {})
+    integrity = (
+        database.get("integrity")
+        if isinstance(database, dict)
+        else None
+    )
+
+    if snapshot.get("status") != "healthy" or integrity != "ok":
+        raise HTTPException(
+            status_code=503,
+            detail={
+                "status": "not_ready",
+                "service": "a1os-api",
+                "database_integrity": integrity,
+            },
+        )
+
     return {
         "status": "ready",
         "service": "a1os-api",
         "execution_mode": "serverless-safe",
+        "database_integrity": integrity,
     }

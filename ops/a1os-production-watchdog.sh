@@ -15,7 +15,7 @@ NTFY_TOPIC_FILE="$HOME/.a1os/ntfy.topic"
 # ownership/permissions and the reconciler strips token material from child env.
 RECONCILER_APPROVAL_FILE="${A1OS_RECONCILER_APPROVAL_FILE:-$HOME/.config/a1os/reconciler-approval.env}"
 export A1OS_RECONCILER_APPROVAL_FILE="$RECONCILER_APPROVAL_FILE"
-PLATFORM_DB="$ROOT/runtime/a1os-platform-api/deployments/a1os-platform/data/a1os-platform.db"
+PLATFORM_DB="${A1OS_PLATFORM_DB:-/data/data/com.termux/files/home/A1OS_RESTORED/runtime/a1os-platform-api/deployments/a1os-platform/data/a1os-platform.db}"
 LOGGING_FAILED=0
 NOTIFICATION_FAILED=0
 FAILURES=0
@@ -104,8 +104,9 @@ else
     fi
 fi
 
-# The live registry has no 3011 service; its route/source decision is deferred.
-log "WARN service=a1os-core skipped=3011-source-and-owner-unresolved"
+# Core is independently supervised; monitor health without granting restart authority.
+check_http "local-a1os-core-health" "http://127.0.0.1:3011/v1/health" 200 || true
+log "INFO service=a1os-core restart-authority=disabled"
 
 check_http "local-little-oaks-static" "http://127.0.0.1:3012/" 200 || true
 check_http "local-platform-health" "http://127.0.0.1:3013/v1/health" 200 || true

@@ -15,8 +15,14 @@ from fastapi import HTTPException
 from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 
+if __package__:
+    from .migrations import apply_migrations
+else:  # Support the legacy uvicorn app:app import style.
+    from migrations import apply_migrations
+
 ROOT = Path(__file__).resolve().parents[3]
 SCHEMA_PATH = ROOT / "platform" / "a1os-platform-api" / "database" / "schema.sql"
+MIGRATIONS_PATH = Path(__file__).resolve().parent / "migrations"
 
 DB_PATH = Path(
     os.getenv(
@@ -49,9 +55,7 @@ def _init_db():
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
     conn = db()
     try:
-        schema = SCHEMA_PATH.read_text(encoding="utf-8")
-        conn.executescript(schema)
-        conn.commit()
+        apply_migrations(conn, SCHEMA_PATH, MIGRATIONS_PATH)
 
         org = conn.execute("SELECT id FROM organizations LIMIT 1").fetchone()
         if org is None:

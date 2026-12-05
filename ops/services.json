@@ -10,7 +10,52 @@
       "adapter": [
         "ops/adapters/restart-core.sh"
       ],
-      "boot_order": 10
+      "boot_order": 10,
+      "process_identity": {
+        "executable_names": [
+          "python3.14",
+          "python3"
+        ],
+        "cwd": "/data/data/com.termux/files/home/A1OS",
+        "argv_contains": [
+          "uvicorn",
+          "core.api:app",
+          "--port 3011"
+        ]
+      },
+      "port": 3011,
+      "supervision": {
+        "kind": "launcher_pidfile",
+        "pidfile": "state/a1os-core.pid",
+        "launch_log": "logs/a1os-core-launch.log",
+        "launch_start_tolerance_seconds": 30
+      }
+    },
+    {
+      "name": "little-oaks",
+      "type": "application",
+      "database": null,
+      "health_local": "http://127.0.0.1:3012/",
+      "adapter": [],
+      "boot_order": 20,
+      "process_identity": {
+        "executable_names": [
+          "python3.14",
+          "python3"
+        ],
+        "cwd": "/data/data/com.termux/files/usr/var/service/little-oaks",
+        "argv_contains": [
+          "http.server",
+          "3012",
+          "--directory",
+          "/data/data/com.termux/files/home/A1OS_RESTORED/products/verticals/little-oaks"
+        ]
+      },
+      "port": 3012,
+      "supervision": {
+        "kind": "runit",
+        "service_name": "little-oaks"
+      }
     },
     {
       "name": "platform-api",
@@ -20,7 +65,25 @@
       "adapter": [
         "ops/adapters/restart-platform-api.sh"
       ],
-      "boot_order": 30
+      "boot_order": 30,
+      "process_identity": {
+        "executable_names": [
+          "python3.14",
+          "python3"
+        ],
+        "cwd": "/data/data/com.termux/files/home/A1OS_RESTORED/.private/platform/a1os-platform-api/api",
+        "argv_contains": [
+          "uvicorn",
+          "app:app",
+          "--port 3013",
+          "--workers 1"
+        ]
+      },
+      "port": 3013,
+      "supervision": {
+        "kind": "runit",
+        "service_name": "a1os-platform-api"
+      }
     },
     {
       "name": "cloudflare-edge-observer",
@@ -30,6 +93,9 @@
       "adapter": [],
       "boot_order": 999
     }
+  ],
+  "unassigned_ports": [
+    8080
   ],
   "external_observer": null
 }
