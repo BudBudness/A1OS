@@ -141,9 +141,9 @@ def test_pidfd_listener_fds_fails_closed_when_pidfd_getfd_is_denied(tmp_path):
 def test_verify_uses_pidfd_listener_ownership_when_proc_net_and_ss_are_unavailable():
     service = {"name": "a1os-core", "port": 3011}
     identity = {"status": "verified", "pid": 41}
-    with patch.object(MODULE, "proc_listener_pids", return_value=None), \\
-         patch.object(MODULE, "pidfd_listener_fds", return_value=[5]), \\
-         patch.object(MODULE, "ss_listener_pids", return_value=None), \\
+    with patch.object(MODULE, "proc_listener_pids", return_value=None), \
+         patch.object(MODULE, "pidfd_listener_fds", return_value=[5]), \
+         patch.object(MODULE, "ss_listener_pids", return_value=None), \
          patch.object(MODULE, "verify_service", return_value=identity):
         report = MODULE.verify({"services": [service]}, [], runner=fake_runner())
     assert report["passed"] is True
