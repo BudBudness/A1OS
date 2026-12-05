@@ -102,10 +102,9 @@ jobs:
           assert "00000000000000000000000000000000" in legal, "Legal staging D1 must be explicitly provisioned before deployment"
           assert "REPLACE_WITH_" in legal, "Legal Cloudflare Access placeholders must remain explicit until configured"
           print("BLOCKED AS EXPECTED: Legal Worker has placeholder D1/Access configuration; no remote deploy attempted")
-          charity = Path("products/verticals/charity")
-          deployable = any((charity / name).exists() for name in ("package.json", "wrangler.toml", "index.html"))
-          assert not deployable, "Charity vertical unexpectedly acquired deployable app files; review before staging"
-          print("BLOCKED AS EXPECTED: Charity vertical has no deployable application manifest")
+          charity = Path("products/verticals/charity/deployments/stramoswisdomcharityorg/PRODUCT.md")
+          assert charity.exists(), "Charity product registration is missing"
+          print("PASS: Charity source is maintained in BudBudness/StramosWisdomCharityOrg and has its own staging pipeline")
           PY
       - name: Explicitly prevent production deployment
         run: |
