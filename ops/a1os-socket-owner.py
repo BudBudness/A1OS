@@ -273,7 +273,7 @@ def verify(config: dict, processes: list[dict], runner=subprocess.run,
         pids = pids or []
         if len(pids) != 1:
             results.append({"service": service.get("name"), "port": port,
-                            "status": "blocked", "reason": "listener_ownership_unverified",
+                            "status": "blocked", "reason": "listener_count_not_one",
                             "listener_pids": pids, "process_identity": identity,
                             "ownership_evidence": evidence})
         elif expected_pid is None or pids[0] != expected_pid:
