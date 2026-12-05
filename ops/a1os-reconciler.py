@@ -111,6 +111,10 @@ def run_adapter(service):
     if service.get("type") == "observer":
         return "observer-only"
 
+    # Explicitly disabled authority cannot be overridden by an approval token.
+    if service.get("restart_authority") is False:
+        return "restart-authority-disabled"
+
     if not isinstance(adapter, (list, tuple)) or not adapter:
         return "no-adapter"
 

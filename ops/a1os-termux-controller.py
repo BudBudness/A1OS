@@ -193,6 +193,78 @@ def handle_signal(_signum, _frame):
     STOP = True
 
 
+
+# A1OS_REPLICATION_SUPERVISION
+def run_replication_supervision():
+    """Monitor replica health and attempt one bounded local recovery."""
+    import subprocess
+    from datetime import datetime, timezone
+
+    monitor = ROOT / "ops" / "a1os_replication_monitor.py"
+    worker = ROOT / "scripts" / "a1os_replication_worker.py"
+    status_file = ROOT / "state" / "replication-supervision-status.json"
+
+    result = {
+        "checked_at": datetime.now(timezone.utc).isoformat(),
+        "result": "FAIL",
+        "monitor_exit": None,
+        "worker_exit": None,
+        "recovery_attempted": False,
+    }
+
+    try:
+        if not monitor.is_file() or not worker.is_file():
+            raise FileNotFoundError("Replication monitor or worker missing")
+
+        def run(script, timeout, once=False):
+            args = [PYTHON, str(script)]
+            if once:
+                args.append("--once")
+            return subprocess.run(
+                args,
+                cwd=ROOT,
+                capture_output=True,
+                text=True,
+                timeout=timeout,
+                check=False,
+            )
+
+        check = run(monitor, 15)
+        result["monitor_exit"] = check.returncode
+        result["monitor_output"] = check.stdout.strip()
+
+        if check.returncode != 0:
+            result["recovery_attempted"] = True
+            recovery = run(worker, 90, once=True)
+            result["worker_exit"] = recovery.returncode
+            result["worker_output"] = recovery.stdout.strip()
+            result["worker_error"] = recovery.stderr.strip()
+
+            check = run(monitor, 15)
+            result["monitor_exit"] = check.returncode
+            result["monitor_output"] = check.stdout.strip()
+
+        if check.returncode == 0:
+            result["result"] = "PASS"
+
+        atomic_json(status_file, result)
+        append_log(
+            "REPLICATION_SUPERVISION "
+            + result["result"]
+            + " recovery_attempted="
+            + str(result["recovery_attempted"])
+        )
+        return result["result"] == "PASS"
+
+    except Exception as exc:
+        result["error"] = f"{type(exc).__name__}: {exc}"
+        try:
+            atomic_json(status_file, result)
+            append_log("REPLICATION_SUPERVISION FAIL " + result["error"])
+        except Exception:
+            pass
+        return False
+
 def daemon(interval: int, timeout: int) -> int:
     global STOP
     if interval < 60:
@@ -207,6 +279,7 @@ def daemon(interval: int, timeout: int) -> int:
     failures = 0
     try:
         while not STOP:
+            run_replication_supervision()
             code = run_reconcile(timeout)
             failures = 0 if code == 0 else min(failures + 1, 6)
             delay = min(interval * (2 ** failures), MAX_BACKOFF) if failures else interval

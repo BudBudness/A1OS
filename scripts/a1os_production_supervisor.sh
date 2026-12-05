@@ -26,7 +26,8 @@ while true; do
             echo "[$(timestamp)] OBSERVABILITY=PASS"
         else
             echo "[$(timestamp)] OBSERVABILITY=FAIL"
-            "$OPS/a1os_failover_orchestrator.sh" || true
+            echo "[$(timestamp)] LEGACY_FAILOVER=DISABLED"
+            echo "[$(timestamp)] REASON=PORT_3012_OWNED_BY_LITTLE_OAKS; NO_AUTOMATIC_PROMOTION"
         fi
 
         if ! grep -q '^STATUS=healthy' "$STATE/replication-status" 2>/dev/null; then

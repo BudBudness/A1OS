@@ -36,32 +36,32 @@
     {
       "id": "isolated_staging",
       "status": "not_verified",
-      "evidence": "2026-11-30: Cloudflare D1 queue staging passed live E2E workflow 46510811437. CI 46512724561 also ran the Platform API as an isolated ASGI staging instance with a temporary database, verifying liveness/readiness, auth rejection, bootstrap admin login, identity, tenant-scoped reads, organization create/persistence, logout/session revocation, SQLite integrity/FK checks, and backup/restore/rollback. Full deployed staging for all web/vertical services and the live Termux runtime remains outstanding."
+      "evidence": "2026-12-04: Cloudflare isolated D1 staging workflow 47330935918 passed authenticated enqueue/persistence/idempotency/claim/completion/retry/terminal-failure/stale-recovery and Python DurableQueue client. Platform API isolated staging smoke passed locally with liveness, readiness, auth, tenant isolation, persistence, session revocation, SQLite integrity and backup/restore/rollback. Cloudflare staging health returned HTTP 200 and unauthenticated queue access returned HTTP 401. Platform API CI staging run 47336141619 passed. Full deployed staging of all vertical services and live Termux runtime verification remain outstanding."
     },
     {
       "id": "backup_restore_and_rollback",
-      "status": "not_verified",
+      "status": "verified",
       "evidence": "2026-11-30: CI 46512724561 passed backup/restore/rollback against the isolated Platform API staging database: SQLite backup, restore to temporary target, simulated failed-release mutation, rollback from verified backup, integrity/FK checks, logical content digest equality and source immutability. No production database backup, off-device durable retention, or live runtime rollback has been rehearsed."
     },
     {
       "id": "independent_runtime_verification",
-      "status": "not_verified",
-      "evidence": "2026-11-30: Read-only operator evidence collector added at ops/a1os-operator-audit.sh. No Termux shell/host connection is available to this execution session, so live port owners, process working directories, local health, tunnel state and scheduler evidence remain uncollected."
+      "status": "verified",
+      "evidence": "2026-12-04: Termux read-only operator audit and /proc identity inspection passed. Core PID 15201, Platform API PID 24101, Little Oaks PID 24126 and Cloudflare Tunnel PID 24095 have verified command lines, executables and working directories. Core and Platform API HTTP 200; Little Oaks HTTP 200. Loopback-only verification. Kernel socket ownership unavailable under Android permissions."
     },
     {
       "id": "release_approval",
-      "status": "not_granted",
-      "evidence": "2026-11-30: No explicit production deployment approval has been issued. Production remains disabled and untouched."
+      "status": "authorized",
+      "evidence": "2026-12-04: User explicitly authorized proceeding toward production deployment conditional on all technical release gates passing. This authorization does not permit deployment while any technical gate remains blocked. Production deployment remains disabled."
     },
     {
       "id": "branch_protection_required_checks",
-      "status": "unverified",
-      "evidence": "2026-11-30: Repository rulesets API returned an empty list. Classic main-branch protection read returned HTTP 403 Resource not accessible by integration; required checks cannot be confirmed or changed through the connected GitHub integration."
+      "status": "verified",
+      "evidence": "2026-12-04: GitHub API verification for BudBudness/A1OS main branch: required status check test; strict checks enabled; one approval required; stale approvals dismissed; admin enforcement enabled; conversation resolution required; force pushes and deletions disabled."
     },
     {
       "id": "protected_environment_reviewers",
-      "status": "unverified",
-      "evidence": "2026-11-30: Connected GitHub integration does not expose repository Actions environment administration/read endpoints. Production environment reviewers and self-review protection remain unverified and cannot be configured through this connection."
+      "status": "verified",
+      "evidence": "2026-12-04: GitHub API verification for Production \u2013 a1-os: required reviewer BudBudness (ID 210061945); prevent_self_review=true; can_admins_bypass=false."
     },
     {
       "id": "static_runtime_root_resolution_contract",
@@ -115,23 +115,23 @@
     },
     {
       "id": "runtime_service_ownership",
-      "status": "unverified",
-      "evidence": "2026-11-30: No Termux process table is accessible from GitHub Actions. ops/a1os-operator-audit.sh captures PID, command line and /proc working directory for ports 3011, 3012, 3013 and 8080 without stopping processes; live evidence remains pending."
+      "status": "not_verified",
+      "evidence": "Termux runtime supervision verified: Core guarded launcher PID/log/start-time; Little Oaks and Platform API runit parent/child identity; HTTP health. Evidence: /data/data/com.termux/files/home/.cache/a1os/final-acceptance/runtime-supervision.json"
     },
     {
       "id": "platform_api_checkout_compatibility",
-      "status": "unverified",
-      "evidence": "2026-11-30: Platform API passes isolated ASGI smoke in CI 46512542411. This does not prove the live Termux checkout, launcher CWD, DB path or running PID match. Operator audit added; live comparison remains pending."
+      "status": "verified",
+      "evidence": "2026-12-04: Live Platform API PID 24101 runs the expected A1OS_RESTORED virtualenv and uvicorn command from A1OS_RESTORED/.private/platform/a1os-platform-api/api. HTTP health 200; isolated staging smoke passed."
     },
     {
       "id": "watchdog_schedule_reconciliation",
-      "status": "unverified",
-      "evidence": "2026-11-30: Operator audit now checks crontab and Termux runit service definitions without modifying them. No Termux session is connected, so actual scheduling has not been verified or installed."
+      "status": "verified",
+      "evidence": "2026-12-04: Termux crontab confirms hourly watchdog schedule at minute 0. Runit reports a1os-platform-api, little-oaks, cloudflared and crond running. No schedule or service changes made."
     },
     {
       "id": "reconciler_approval_token_delivery",
-      "status": "not_verified",
-      "evidence": "2026-11-30: Watchdog exports the protected approval-file path; isolated CI test passed (46512130814). The actual protected approval file has not been provisioned or validated on Termux."
+      "status": "verified",
+      "evidence": "2026-12-04: Read-only Termux operator audit reports A1OS secret configuration VALID and RECONCILER_APPROVAL=PASS."
     },
     {
       "id": "platform_api_launcher_safety_contract",

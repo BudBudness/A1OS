@@ -1,115 +1,110 @@
 #!/data/data/com.termux/files/usr/bin/bash
 set -euo pipefail
 
-ROOT="${A1OS_ROOT:-$HOME/A1OS_RESTORED}"
+SCRIPT_ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
+ROOT="${A1OS_ROOT:-$SCRIPT_ROOT}"
 PRIMARY_DB="$ROOT/data/a1os.db"
-REPLICA_DB="$ROOT/replica/a1os-replica.db"
-STATE="$ROOT/state"
-LOG="$ROOT/logs"
-LOCK="$ROOT/.locks"
-
-mkdir -p "$ROOT/replica" "$STATE" "$LOG" "$LOCK"
-chmod 700 "$ROOT/replica" "$STATE" "$LOCK"
+REPLICA_DIR="$ROOT/replica"
+REPLICA_DB="$REPLICA_DIR/a1os-replica.db"
+STATE_DIR="$ROOT/state"
+LOG_DIR="$ROOT/logs"
+LOCK_DIR="$ROOT/.locks"
+STATUS="$STATE_DIR/replication-status"
+LOG="$LOG_DIR/replication.log"
+PIDFILE="$STATE_DIR/a1os-replication.pid"
 
 INTERVAL="${A1OS_REPLICATION_INTERVAL:-10}"
-MAX_LAG="${A1OS_MAX_REPLICATION_LAG:-30}"
-PIDFILE="$STATE/a1os-replication.pid"
-STATUS="$STATE/replication-status"
-REPL_LOG="$LOG/replication.log"
+ONCE="${A1OS_REPLICATION_ONCE:-0}"
 
-exec 9>"$LOCK/replication.lock"
+for value in "$INTERVAL"; do
+    [[ "$value" =~ ^[1-9][0-9]*$ ]] || {
+        echo "INVALID_REPLICATION_INTERVAL=$value" >&2
+        exit 2
+    }
+done
+
+command -v sqlite3 >/dev/null || {
+    echo "DEPENDENCY_MISSING=sqlite3" >&2
+    exit 2
+}
+command -v flock >/dev/null || {
+    echo "DEPENDENCY_MISSING=flock" >&2
+    exit 2
+}
+
+mkdir -p "$REPLICA_DIR" "$STATE_DIR" "$LOG_DIR" "$LOCK_DIR"
+chmod 700 "$REPLICA_DIR" "$STATE_DIR" "$LOCK_DIR"
+
+exec 9>"$LOCK_DIR/replication.lock"
 flock -n 9 || {
     echo "REPLICATION_WORKER=ALREADY_RUNNING"
     exit 0
 }
 
-echo $$ > "$PIDFILE"
-trap 'rm -f "$PIDFILE"' EXIT
-
 log() {
-    printf '[%s] %s\n' \
-        "$(date -u +"%Y-%m-%dT%H:%M:%SZ")" \
-        "$*" >> "$REPL_LOG"
+    printf '[%s] %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*" >> "$LOG"
+}
+
+write_status() {
+    local status="$1" reason="$2" synced="$3" tmp
+    tmp="$(mktemp "$STATE_DIR/.replication-status.XXXXXX")"
+    {
+        printf 'STATUS=%s\n' "$status"
+        printf 'PRIMARY_DB=%s\n' "$PRIMARY_DB"
+        printf 'REPLICA_DB=%s\n' "$REPLICA_DB"
+        printf 'REPLICA_INTEGRITY=%s\n' "$4"
+        printf 'LAST_SUCCESS=%s\n' "$synced"
+        printf 'LAST_ATTEMPT=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+        printf 'LAST_ERROR=%s\n' "$reason"
+        printf 'SECONDS_SINCE_LAST_SUCCESS=%s\n' "${5:-unknown}"
+    } > "$tmp"
+    chmod 600 "$tmp"
+    mv -f "$tmp" "$STATUS"
 }
 
 replicate() {
-    local tmp="$REPLICA_DB.tmp"
-    local now
-    local source_mtime
-    local replica_mtime
-    local lag
+    local tmp integrity synced age
+    if [ ! -f "$PRIMARY_DB" ]; then
+        write_status degraded "PRIMARY_DATABASE_MISSING" unknown unknown
+        log "REPLICATION_FAILED reason=PRIMARY_DATABASE_MISSING"
+        return 1
+    fi
 
-    now="$(date +%s)"
+    tmp="$(mktemp "$REPLICA_DIR/.a1os-replica.XXXXXX")"
+    if ! sqlite3 "$PRIMARY_DB" ".backup '$tmp'"; then
+        rm -f "$tmp"
+        write_status degraded "SQLITE_BACKUP_FAILED" unknown unknown
+        log "REPLICATION_FAILED reason=SQLITE_BACKUP_FAILED"
+        return 1
+    fi
 
-    rm -f "$tmp"
+    integrity="$(sqlite3 "$tmp" "PRAGMA integrity_check;" 2>/dev/null || true)"
+    if [ "$integrity" != "ok" ]; then
+        rm -f "$tmp"
+        write_status degraded "REPLICA_INTEGRITY_CHECK_FAILED" "$integrity" unknown
+        log "REPLICATION_FAILED reason=REPLICA_INTEGRITY_CHECK_FAILED"
+        return 1
+    fi
 
-    sqlite3 "$PRIMARY_DB" ".backup '$tmp'"
-    sqlite3 "$tmp" "PRAGMA integrity_check;" | grep -qx "ok"
+    chmod 600 "$tmp"
+    mv -f "$tmp" "$REPLICA_DB"
 
-    mv "$tmp" "$REPLICA_DB"
-    chmod 600 "$REPLICA_DB"
-
-    source_mtime="$(stat -c %Y "$PRIMARY_DB")"
-    replica_mtime="$(stat -c %Y "$REPLICA_DB")"
-    lag=$((now - replica_mtime))
-
-    [ "$lag" -le "$MAX_LAG" ]
-
-    cat > "$STATUS" <<EOF
-STATUS=healthy
-PRIMARY_DB=$PRIMARY_DB
-REPLICA_DB=$REPLICA_DB
-REPLICA_INTEGRITY=ok
-REPLICATION_LAG_SECONDS=$lag
-MAX_ALLOWED_LAG_SECONDS=$MAX_LAG
-LAST_SYNC=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
-PID=$$
-EOF
-
-    log "REPLICATION_SUCCESS lag=${lag}s"
+    synced="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+    age="$(date +%s)"
+    write_status healthy "" "$synced" ok 0
+    log "REPLICATION_SUCCESS replica=$REPLICA_DB"
 }
 
-echo "=================================================="
-echo " A1OS CONTINUOUS REPLICATION WORKER"
-echo "=================================================="
-
-echo
-echo "[1/5] PRIMARY DATABASE"
-sqlite3 "$PRIMARY_DB" "PRAGMA integrity_check;" | grep -qx "ok"
-echo "PRIMARY_DB=PASS"
-
-echo
-echo "[2/5] INITIAL REPLICATION"
-replicate
-echo "INITIAL_REPLICATION=PASS"
-
-echo
-echo "[3/5] REPLICATION STATUS"
-cat "$STATUS"
-echo "REPLICATION_STATUS=PASS"
-
-echo
-echo "[4/5] CONTINUOUS WORKER"
-echo "PID=$$"
-echo "INTERVAL=${INTERVAL}s"
-echo "MAX_LAG=${MAX_LAG}s"
-echo "CONTINUOUS_REPLICATION=ACTIVE"
-
-echo
-echo "[5/5] WORKER LOOP"
+echo $$ > "$PIDFILE"
+trap 'rm -f "$PIDFILE"' EXIT
 
 while true; do
-    sleep "$INTERVAL"
-
-    if ! replicate; then
-        log "REPLICATION_FAILURE"
-        cat > "$STATUS" <<EOF
-STATUS=degraded
-PRIMARY_DB=$PRIMARY_DB
-REPLICA_DB=$REPLICA_DB
-REPLICA_INTEGRITY=unknown
-LAST_FAILURE=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
-PID=$$
-EOF
+    if replicate; then
+        [ "$ONCE" = "1" ] && break
+    else
+        [ "$ONCE" = "1" ] && exit 1
     fi
+    sleep "$INTERVAL"
 done
+
+cat "$STATUS"

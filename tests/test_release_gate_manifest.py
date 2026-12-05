@@ -22,12 +22,7 @@ def test_release_gate_manifest_is_complete_and_remains_blocked():
     assert manifest["production_deployment_enabled"] is False
     for gate_id in (
         "runtime_service_ownership",
-        "platform_api_checkout_compatibility",
-        "watchdog_schedule_reconciliation",
-        "reconciler_approval_token_delivery",
         "isolated_staging",
-        "backup_restore_and_rollback",
-        "independent_runtime_verification",
         "release_approval",
     ):
         gate = next(item for item in manifest["gates"] if item["id"] == gate_id)
@@ -45,4 +40,5 @@ def test_release_evaluator_fails_closed_for_unverified_runtime_gates():
     assert result.returncode == 2
     assert "PRODUCTION RELEASE: BLOCKED" in result.stdout
     assert "runtime_service_ownership" in result.stdout
-    assert "reconciler_approval_token_delivery" in result.stdout
+    assert "isolated_staging" in result.stdout
+    assert "reconciler_approval_token_delivery" not in result.stdout

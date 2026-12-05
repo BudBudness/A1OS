@@ -1,6 +1,6 @@
 #!/data/data/com.termux/files/usr/bin/bash
-# Read-only runtime audit plus a non-destructive SQLite restore rehearsal.
-# Does not start/stop services, edit cron, change credentials, or touch production.
+# Read-only runtime audit. Does not execute backup/restore rehearsals.
+# Does not start/stop services, edit cron, change credentials, or modify production.
 set -Eeuo pipefail
 export PATH="/data/data/com.termux/files/usr/bin:$PATH"
 
@@ -27,7 +27,27 @@ if command -v ss >/dev/null 2>&1; then
     echo "PORT=$port"
     line="$(ss -lntp 2>/dev/null | awk -v p=":$port" '$4 ~ (p"$") {print}')"
     if [ -z "$line" ]; then
-      echo "LISTENER=NONE"
+      echo "SS_LISTENER=UNAVAILABLE_OR_HIDDEN"
+      python3 - "$port" <<'PYPROC'
+import os, sys
+from pathlib import Path
+port = sys.argv[1]
+found = False
+for proc in Path("/proc").glob("[0-9]*"):
+    try:
+        args = [x for x in (proc / "cmdline").read_bytes().decode(errors="replace").split("\0") if x]
+        matched = any(args[i] == "--port" and i + 1 < len(args) and args[i + 1] == port for i in range(len(args)))
+        matched = matched or any(x == "--port=" + port for x in args)
+        if not matched and "http.server" in args:
+            matched = port in args
+        if matched:
+            print(f"PROC_MATCH=YES PID={proc.name} CWD={os.readlink(proc / 'cwd')}")
+            found = True
+    except (OSError, PermissionError, ValueError):
+        continue
+if not found:
+    print("PROC_MATCH=NONE")
+PYPROC
       continue
     fi
     printf '%s\n' "$line" | sed -E 's/.*users:\(\("([^"]+)".*/PROCESS=\1/'
@@ -90,12 +110,17 @@ else
 fi
 
 echo "===== DATABASE BACKUP / RESTORE REHEARSAL ====="
-DB="${A1OS_PLATFORM_DB:-$ROOT/runtime/a1os-platform-api/deployments/a1os-platform/data/a1os-platform.db}"
-if [ -f "$DB" ]; then
-  python3 "$ROOT/ops/a1os-backup-restore-rehearsal.py" --root "$ROOT" --db "$DB"
+DB="${A1OS_PLATFORM_DB:-/data/data/com.termux/files/home/A1OS_RESTORED/runtime/a1os-platform-api/deployments/a1os-platform/data/a1os-platform.db}"
+if [ ! -f "$DB" ]; then
+  echo "PLATFORM_DATABASE=BLOCKED database-not-found"
+elif ! command -v sqlite3 >/dev/null 2>&1; then
+  echo "PLATFORM_DATABASE=UNVERIFIED sqlite3-unavailable"
+elif integrity="$(timeout 20s sqlite3 -readonly "$DB" "PRAGMA integrity_check;" 2>&1)" && [ "$integrity" = "ok" ]; then
+  echo "PLATFORM_DATABASE=PASS integrity=ok mode=read-only"
 else
-  echo "BACKUP_RESTORE=BLOCKED database-not-found path=$DB"
+  echo "PLATFORM_DATABASE=FAIL integrity-check-failed"
 fi
+echo "BACKUP_RESTORE_REHEARSAL=NOT_RUN explicit-invocation-required"
 
 echo "===== WATCHDOG / RUNIT STATUS ====="
 if command -v sv >/dev/null 2>&1; then
