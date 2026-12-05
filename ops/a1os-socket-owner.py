@@ -141,14 +141,21 @@ def proc_listener_pids(port: int, proc_root: Path = Path("/proc")) -> list[int] 
 
 
 def duplicate_process_fd(pid: int, target_fd: int) -> int:
-    """Duplicate a target process FD with pidfd_getfd (Linux syscall 438)."""
-    if not hasattr(os, "pidfd_open"):
-        raise OSError(getattr(os, "ENOSYS", 38), "pidfd_open_unavailable")
-    pidfd = os.pidfd_open(pid, 0)
+    """Duplicate a target process FD using raw pidfd_open/pidfd_getfd syscalls.
+
+    Android Python builds may omit os.pidfd_open even when the kernel implements
+    the syscall. Linux assigns stable generic syscall numbers 434 and 438.
+    """
+    libc = ctypes.CDLL(None, use_errno=True)
+    syscall = libc.syscall
+    syscall.restype = ctypes.c_long
+
+    pidfd = syscall(ctypes.c_long(434), ctypes.c_int(pid), ctypes.c_uint(0))
+    if pidfd < 0:
+        error = ctypes.get_errno()
+        raise OSError(error, os.strerror(error))
+
     try:
-        libc = ctypes.CDLL(None, use_errno=True)
-        syscall = libc.syscall
-        syscall.restype = ctypes.c_long
         result = syscall(ctypes.c_long(438), ctypes.c_int(pidfd),
                          ctypes.c_int(target_fd), ctypes.c_uint(0))
         if result < 0:
@@ -156,7 +163,7 @@ def duplicate_process_fd(pid: int, target_fd: int) -> int:
             raise OSError(error, os.strerror(error))
         return int(result)
     finally:
-        os.close(pidfd)
+        os.close(int(pidfd))
 
 
 def pidfd_listener_fds(pid: int, port: int, proc_root: Path = Path("/proc"),
