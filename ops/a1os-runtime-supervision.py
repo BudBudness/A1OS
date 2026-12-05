@@ -237,6 +237,7 @@ def verify(config: dict, root: Path, proc_root: Path = Path("/proc"),
             result["status"] = "blocked"
             ownership_verified = False
     return {"schema": "a1os.runtime-supervision-evidence/v1",
+            "observed_at_utc": dt.datetime.now(dt.timezone.utc).isoformat().replace("+00:00", "Z"),
             "method": "runit-parent-chain-or-guarded-launch-record-plus-procfs-starttime-http-health-and-verified-listener-pid",
             "socket_ownership_verified": ownership_verified,
             "socket_ownership": ownership,
