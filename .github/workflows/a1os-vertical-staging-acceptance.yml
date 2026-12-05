@@ -1,6 +1,14 @@
 name: A1OS Vertical Build and Staging Architecture Preflight
 
 on:
+  pull_request:
+    paths:
+      - '.github/workflows/a1os-vertical-staging-acceptance.yml'
+      - 'products/verticals/car-wash/**'
+      - 'products/verticals/legal/**'
+      - 'products/verticals/little-oaks/**'
+      - 'cloudflare-inventory/STAGING_ENVIRONMENT_SPEC.md'
+      - 'cloudflare-inventory/cloudflare-inventory.md'
   push:
     paths:
       - '.github/workflows/a1os-vertical-staging-acceptance.yml'
