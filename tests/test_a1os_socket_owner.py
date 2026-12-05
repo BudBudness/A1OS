@@ -74,3 +74,16 @@ def test_verify_falls_back_to_lsof_when_procfs_scan_is_empty():
     assert report["services"][0]["ownership_method"] == (
         "lsof-listener-pid-after-empty-procfs-scan"
     )
+
+def test_verify_handles_unavailable_procfs_and_empty_lsof_result():
+    service = {"name": "a1os-core", "port": 3011}
+    identity = {"status": "verified", "pid": 41}
+    with patch.object(MODULE, "proc_listener_pids", return_value=None), \
+         patch.object(MODULE, "verify_service", return_value=identity):
+        report = MODULE.verify(
+            {"services": [service]}, [], runner=fake_runner("", 1)
+        )
+    assert report["passed"] is False
+    assert report["services"][0]["status"] == "blocked"
+    assert report["services"][0]["reason"] == "listener_count_not_one"
+    assert report["services"][0]["listener_pids"] == []
