@@ -87,3 +87,50 @@ def test_verify_handles_unavailable_procfs_and_empty_lsof_result():
     assert report["services"][0]["status"] == "blocked"
     assert report["services"][0]["reason"] == "listener_count_not_one"
     assert report["services"][0]["listener_pids"] == []
+
+def test_verify_blocks_multiple_listener_processes():
+    service = {"name": "a1os-core", "port": 3011}
+    identity = {"status": "verified", "pid": 41}
+    with patch.object(MODULE, "proc_listener_pids", return_value=[41, 42]), \
+         patch.object(MODULE, "verify_service", return_value=identity):
+        report = MODULE.verify({"services": [service]}, [])
+    assert report["passed"] is False
+    assert report["services"][0]["reason"] == "listener_count_not_one"
+    assert report["services"][0]["listener_pids"] == [41, 42]
+
+
+def test_verify_blocks_listener_owned_by_wrong_process():
+    service = {"name": "a1os-core", "port": 3011}
+    identity = {"status": "verified", "pid": 41}
+    with patch.object(MODULE, "proc_listener_pids", return_value=[42]), \
+         patch.object(MODULE, "verify_service", return_value=identity):
+        report = MODULE.verify({"services": [service]}, [])
+    assert report["passed"] is False
+    assert report["services"][0]["reason"] == "listener_pid_identity_mismatch"
+
+
+def test_verify_skips_external_observer():
+    observer = {"name": "cloudflare-edge-observer", "type": "observer"}
+    report = MODULE.verify({"services": [observer]}, [])
+    assert report["passed"] is False
+    assert report["services"] == []
+
+
+def test_verify_blocks_invalid_or_missing_port():
+    for port in (None, 0, 65536, "3011"):
+        service = {"name": "invalid", "port": port}
+        report = MODULE.verify({"services": [service]}, [])
+        assert report["passed"] is False
+        assert report["services"][0]["reason"] == "port_not_declared"
+
+
+def test_verify_blocks_lsof_listener_identity_mismatch():
+    service = {"name": "a1os-core", "port": 3011}
+    identity = {"status": "verified", "pid": 41}
+    with patch.object(MODULE, "proc_listener_pids", return_value=[]), \
+         patch.object(MODULE, "verify_service", return_value=identity):
+        report = MODULE.verify(
+            {"services": [service]}, [], runner=fake_runner("42\\n")
+        )
+    assert report["passed"] is False
+    assert report["services"][0]["reason"] == "listener_pid_identity_mismatch"
