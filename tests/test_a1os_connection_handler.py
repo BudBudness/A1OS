@@ -98,6 +98,7 @@ class ConnectionHandlerTests(unittest.TestCase):
         )
         self.assertEqual(result["status"], "verified")
         self.assertEqual(result["accepted_socket_fds"], ["socket:[11]"])
+        self.assertEqual(client.sent, b"GET / HTTP/1.1\r\nHost: localhost\r\n")
         self.assertFalse(result["listener_ownership_verified"])
         self.assertTrue(client.closed)
 
