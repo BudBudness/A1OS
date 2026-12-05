@@ -43,39 +43,16 @@ else
   echo "PORT_OWNERSHIP=BLOCKED ss-not-installed"
 fi
 
-echo "===== RUNTIME PROCESS IDENTITY (PROCFS ONLY) ====="
-IDENTITY_REPORT="$HOME/.cache/a1os/runtime-process-identity.json"
-mkdir -p "$(dirname "$IDENTITY_REPORT")"
-if python3 "$ROOT/ops/a1os-runtime-identity.py" --config "$ROOT/ops/services.json" > "$IDENTITY_REPORT"; then
-  cat "$IDENTITY_REPORT"
-  echo "PROCESS_IDENTITY=PASS"
+echo "===== UNIFIED RUNTIME ACCEPTANCE ====="
+ACCEPTANCE_REPORT="$HOME/.cache/a1os/runtime-acceptance.json"
+mkdir -p "$(dirname "$ACCEPTANCE_REPORT")"
+if python3 "$ROOT/ops/a1os-connection-handler.py" --root "$ROOT" --config "$ROOT/ops/services.json" > "$ACCEPTANCE_REPORT"; then
+  python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print("RUNTIME_ACCEPTANCE=PASS"); print("SCOPE="+d.get("scope","unknown")); print("LISTENER_OWNERSHIP="+("VERIFIED" if d.get("listener_ownership_verified") else "NOT_VERIFIED")); [print("SERVICE=%s STATUS=%s PID=%s HEALTH=%s ACCEPTED_FD=%s" % (x.get("service"),x.get("status"),(x.get("process_identity") or {}).get("pid","-"),(x.get("health") or {}).get("http_status","-"),bool((x.get("accepted_socket_fds") or [])))) for x in d.get("services",[])]' "$ACCEPTANCE_REPORT"
 else
   result=$?
-  cat "$IDENTITY_REPORT" 2>/dev/null || true
-  echo "PROCESS_IDENTITY=BLOCKED exit=$result"
+  python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print("RUNTIME_ACCEPTANCE=BLOCKED"); print("SCOPE="+d.get("scope","unknown")); print("LISTENER_OWNERSHIP="+("VERIFIED" if d.get("listener_ownership_verified") else "NOT_VERIFIED")); [print("SERVICE=%s STATUS=%s REASON=%s" % (x.get("service"),x.get("status"),x.get("reason","-"))) for x in d.get("services",[])]' "$ACCEPTANCE_REPORT" 2>/dev/null || true
+  echo "RUNTIME_ACCEPTANCE=BLOCKED exit=$result"
 fi
-echo "===== RUNTIME SOCKET OWNERSHIP (LSOF + PROCFS IDENTITY) ====="
-if python3 "$ROOT/ops/a1os-socket-owner.py" --config "$ROOT/ops/services.json"; then
-  echo "SOCKET_OWNERSHIP=PASS"
-else
-  result=$?
-  echo "SOCKET_OWNERSHIP=BLOCKED exit=$result"
-fi
-
-echo "===== RUNTIME SUPERVISION EVIDENCE ====="
-SUPERVISION_REPORT="$HOME/.cache/a1os/runtime-supervision-evidence.json"
-mkdir -p "$(dirname "$SUPERVISION_REPORT")"
-if python3 "$ROOT/ops/a1os-runtime-supervision.py" --root "$ROOT" --config "$ROOT/ops/services.json" > "$SUPERVISION_REPORT"; then
-  cat "$SUPERVISION_REPORT"
-  echo "RUNTIME_SUPERVISION=PASS"
-else
-  result=$?
-  cat "$SUPERVISION_REPORT" 2>/dev/null || true
-  echo "RUNTIME_SUPERVISION=BLOCKED exit=$result"
-fi
-
-echo "===== LOCAL HEALTH SNAPSHOT ====="
-python3 "$ROOT/ops/a1os-runtime-probe.py" --timeout 2
 
 echo "===== WATCHDOG SCHEDULING ====="
 if command -v crontab >/dev/null 2>&1; then
