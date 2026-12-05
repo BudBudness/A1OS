@@ -29,7 +29,7 @@ inspect_processes = _IDENTITY.inspect_processes
 verify_service = _IDENTITY.verify_service
 
 RUN_STATUS = re.compile(r"^run:\s+([^:]+):\s+\(pid\s+(\d+)\)")
-LAUNCH = re.compile(r"^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ) launched uvicorn core\\.api:app pid (\d+)$")
+LAUNCH = re.compile(r"^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ) launched uvicorn core\.api:app pid (\d+)$")
 HEALTH = re.compile(r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ PASS core healthy .* pid (\d+)$")
 
 
