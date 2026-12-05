@@ -11,8 +11,6 @@ import importlib.util
 import http.client
 import json
 import os
-import re
-import shutil
 import socket
 import subprocess
 import sys
@@ -26,6 +24,13 @@ if _SPEC is None or _SPEC.loader is None:
     raise RuntimeError("runtime_identity_module_unavailable")
 _IDENTITY = importlib.util.module_from_spec(_SPEC)
 _SPEC.loader.exec_module(_IDENTITY)
+
+_SUPERVISION_PATH = Path(__file__).with_name("a1os-runtime-supervision.py")
+_SUPERVISION_SPEC = importlib.util.spec_from_file_location("a1os_runtime_supervision", _SUPERVISION_PATH)
+if _SUPERVISION_SPEC is None or _SUPERVISION_SPEC.loader is None:
+    raise RuntimeError("runtime_supervision_module_unavailable")
+_SUPERVISION = importlib.util.module_from_spec(_SUPERVISION_SPEC)
+_SUPERVISION_SPEC.loader.exec_module(_SUPERVISION)
 
 
 def process_socket_fds(pid: int, proc_root: Path = Path("/proc")) -> set[str]:
@@ -100,76 +105,30 @@ def probe_connection_handler(
 
 
 def verify_supervision(service: dict, expected_pid: int, root: Path,
-                      runner: Callable = subprocess.run,
-                      which: Callable = shutil.which) -> dict:
-    """Match the process-identity PID to its declared local supervisor record."""
-    name = service.get("name", "<unnamed>")
+                      processes: list[dict], proc_root: Path) -> dict:
+    """Use canonical fail-closed supervisor verification, including parent/start-time evidence."""
     contract = service.get("supervision")
     if not isinstance(contract, dict):
-        return {"service": name, "status": "blocked",
+        return {"service": service.get("name"), "status": "blocked",
                 "reason": "supervision_not_declared"}
-
     kind = contract.get("kind")
-    if kind == "launcher_pidfile":
-        relative = contract.get("pidfile")
-        if not isinstance(relative, str) or not relative:
-            return {"service": name, "status": "blocked",
-                    "reason": "supervision_pidfile_not_declared"}
-        path = (root / relative).resolve()
-        try:
-            raw = path.read_text(encoding="ascii").strip()
-        except OSError as exc:
-            return {"service": name, "status": "blocked",
-                    "reason": "supervision_pidfile_unreadable",
-                    "detail": type(exc).__name__}
-        if not raw.isdigit():
-            return {"service": name, "status": "blocked",
-                    "reason": "supervision_pidfile_invalid"}
-        observed = int(raw)
-        if observed != expected_pid:
-            return {"service": name, "status": "blocked",
-                    "reason": "supervisor_pid_mismatch",
-                    "expected_pid": expected_pid, "observed_pid": observed}
-        return {"service": name, "status": "verified", "kind": kind,
-                "pid": observed, "source": str(path)}
-
     if kind == "runit":
-        service_name = contract.get("service_name")
-        if not isinstance(service_name, str) or not service_name:
-            return {"service": name, "status": "blocked",
-                    "reason": "runit_service_name_not_declared"}
-        sv = which("sv")
-        if not sv:
-            return {"service": name, "status": "blocked",
-                    "reason": "runit_sv_unavailable"}
-        try:
-            result = runner([sv, "status", service_name], capture_output=True,
-                            text=True, timeout=5, check=False)
-        except (OSError, subprocess.TimeoutExpired) as exc:
-            return {"service": name, "status": "blocked",
-                    "reason": "runit_status_unavailable",
-                    "detail": type(exc).__name__}
-        output = (result.stdout or "").strip()
-        match = re.match(
-            r"^run:\s*" + re.escape(service_name) + r":\s*\(pid\s+(\d+)\)",
-            output,
+        prefix = Path(os.environ.get("PREFIX", "/data/data/com.termux/files/usr"))
+        result = _SUPERVISION.verify_runit(
+            service, processes, proc_root, prefix / "var" / "service"
         )
-        if result.returncode != 0 or not match:
-            return {"service": name, "status": "blocked",
-                    "reason": "runit_service_not_running",
-                    "status_output": output[:300]}
-        observed = int(match.group(1))
-        if observed != expected_pid:
-            return {"service": name, "status": "blocked",
-                    "reason": "supervisor_pid_mismatch",
-                    "expected_pid": expected_pid, "observed_pid": observed}
-        return {"service": name, "status": "verified", "kind": kind,
-                "service_name": service_name, "pid": observed,
-                "source": "sv status"}
-
-    return {"service": name, "status": "blocked",
-            "reason": "unsupported_supervision_kind", "kind": kind}
-
+    elif kind == "launcher_pidfile":
+        result = _SUPERVISION.verify_core(service, processes, proc_root, root)
+    else:
+        return {"service": service.get("name"), "status": "blocked",
+                "reason": "unsupported_supervision_kind", "kind": kind}
+    if result.get("status") != "verified":
+        return result
+    if result.get("pid") != expected_pid:
+        return {"service": service.get("name"), "status": "blocked",
+                "reason": "supervisor_pid_mismatch", "expected_pid": expected_pid,
+                "observed_pid": result.get("pid")}
+    return result
 
 
 def probe_health(url: str, timeout: float = 3.0) -> dict:
@@ -221,7 +180,7 @@ def verify(config: dict, processes: list[dict], proc_root: Path = Path("/proc"),
                 "process_identity": identity,
             })
             continue
-        supervision = verify_supervision(service, identity["pid"], root)
+        supervision = verify_supervision(service, identity["pid"], root, processes, proc_root)
         if supervision.get("status") != "verified":
             results.append({
                 "service": service.get("name"),
