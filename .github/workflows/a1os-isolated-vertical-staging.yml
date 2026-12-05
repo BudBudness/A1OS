@@ -69,6 +69,11 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
+      - name: Build Legal frontend assets required by Worker
+        working-directory: products/verticals/legal
+        run: |
+          npm install --no-audit --no-fund
+          npm run build
       - run: npm install --no-audit --no-fund
       - run: npm test
       - name: Validate Worker bundle without deploying
