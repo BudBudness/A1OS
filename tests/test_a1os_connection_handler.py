@@ -1,5 +1,4 @@
 import importlib.util
-import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -55,36 +54,33 @@ class ConnectionHandlerTests(unittest.TestCase):
         self.assertEqual(result["status"], "blocked")
         self.assertEqual(result["http_status"], 503)
 
-    def test_launcher_pidfile_must_match_verified_process(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            (root / "state").mkdir()
-            (root / "state/a1os-core.pid").write_text("123\n")
-            service = {"name": "core", "supervision": {
-                "kind": "launcher_pidfile", "pidfile": "state/a1os-core.pid"}}
-            result = MODULE.verify_supervision(service, 123, root)
-            self.assertEqual(result["status"], "verified")
-            mismatch = MODULE.verify_supervision(service, 124, root)
-            self.assertEqual(mismatch["reason"], "supervisor_pid_mismatch")
+    def test_launcher_supervision_uses_canonical_launch_and_starttime_verifier(self):
+        service = {"name": "core", "supervision": {"kind": "launcher_pidfile"}}
+        evidence = {"status": "verified", "pid": 123, "method": "guarded-launch-pidfile-log-procfs-starttime"}
+        with patch.object(MODULE._SUPERVISION, "verify_core", return_value=evidence) as verify:
+            result = MODULE.verify_supervision(service, 123, Path("/"), [], Path("/proc"))
+        self.assertEqual(result["status"], "verified")
+        verify.assert_called_once_with(service, [], Path("/proc"), Path("/"))
 
-    def test_runit_status_pid_must_match_verified_process(self):
+    def test_runit_supervision_uses_canonical_runsv_parent_verifier(self):
         service = {"name": "little-oaks", "supervision": {
             "kind": "runit", "service_name": "little-oaks"}}
-        runner = lambda *args, **kwargs: subprocess.CompletedProcess(
-            args[0], 0, "run: little-oaks: (pid 123) 10s\n", "")
-        result = MODULE.verify_supervision(
-            service, 123, Path("/"), runner=runner, which=lambda _: "/usr/bin/sv")
+        evidence = {"status": "verified", "pid": 123, "method": "runit-sv-status-plus-runsv-parent"}
+        with patch.object(MODULE._SUPERVISION, "verify_runit", return_value=evidence) as verify:
+            result = MODULE.verify_supervision(service, 123, Path("/"), [], Path("/proc"))
         self.assertEqual(result["status"], "verified")
-        mismatch = MODULE.verify_supervision(
-            service, 124, Path("/"), runner=runner, which=lambda _: "/usr/bin/sv")
-        self.assertEqual(mismatch["reason"], "supervisor_pid_mismatch")
+        verify.assert_called_once()
 
-    def test_runit_unavailable_fails_closed(self):
-        service = {"name": "api", "supervision": {
-            "kind": "runit", "service_name": "api"}}
-        result = MODULE.verify_supervision(
-            service, 123, Path("/"), which=lambda _: None)
-        self.assertEqual(result["reason"], "runit_sv_unavailable")
+    def test_supervisor_pid_mismatch_fails_closed(self):
+        service = {"name": "api", "supervision": {"kind": "runit", "service_name": "api"}}
+        with patch.object(MODULE._SUPERVISION, "verify_runit",
+                          return_value={"status": "verified", "pid": 123}):
+            result = MODULE.verify_supervision(service, 124, Path("/"), [], Path("/proc"))
+        self.assertEqual(result["reason"], "supervisor_pid_mismatch")
+
+    def test_missing_supervision_contract_fails_closed(self):
+        result = MODULE.verify_supervision({"name": "api"}, 123, Path("/"), [], Path("/proc"))
+        self.assertEqual(result["reason"], "supervision_not_declared")
 
     def test_probe_verifies_new_socket_fd_in_expected_process(self):
         snapshots = iter([{"socket:[10]"}, {"socket:[10]", "socket:[11]"}])
