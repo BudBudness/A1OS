@@ -41,6 +41,34 @@ def test_listener_pids_rejects_tool_failure():
         raise AssertionError("lsof failure was accepted")
 
 
+
+def test_ss_listener_pids_extracts_listener_pid():
+    output = 'LISTEN 0 128 127.0.0.1:3011 0.0.0.0:* users:(("python3",pid=41,fd=5))\\n'
+    assert MODULE.ss_listener_pids(3011, fake_runner(output)) == [41]
+
+
+def test_ss_listener_pids_handles_ipv6_and_multiple_owners():
+    output = ('LISTEN 0 128 [::1]:3011 [::]:* users:(("python3",pid=41,fd=5))\\n'
+              'LISTEN 0 128 127.0.0.1:3011 0.0.0.0:* users:(("python3",pid=42,fd=6))\\n')
+    assert MODULE.ss_listener_pids(3011, fake_runner(output)) == [41, 42]
+
+
+def test_ss_listener_pids_returns_none_when_process_metadata_is_hidden():
+    output = 'LISTEN 0 128 127.0.0.1:3011 0.0.0.0:*\\n'
+    assert MODULE.ss_listener_pids(3011, fake_runner(output)) is None
+
+
+def test_verify_uses_ss_when_procfs_net_tables_are_denied():
+    service = {"name": "a1os-core", "port": 3011}
+    identity = {"status": "verified", "pid": 41}
+    with patch.object(MODULE, "proc_listener_pids", return_value=None), \
+         patch.object(MODULE, "ss_listener_pids", return_value=[41]), \
+         patch.object(MODULE, "verify_service", return_value=identity):
+        report = MODULE.verify({"services": [service]}, [])
+    assert report["passed"] is True
+    assert report["services"][0]["ownership_method"] == "ss-inet-diag-listener-pid"
+
+
 def test_proc_listener_pids_maps_socket_inode_to_process_fd(tmp_path):
 
     proc = tmp_path / "proc"
@@ -65,6 +93,7 @@ def test_verify_falls_back_to_lsof_when_procfs_scan_is_empty():
     service = {"name": "a1os-core", "port": 3011}
     identity = {"status": "verified", "pid": 41}
     with patch.object(MODULE, "proc_listener_pids", return_value=[]), \
+         patch.object(MODULE, "ss_listener_pids", return_value=None), \
          patch.object(MODULE, "verify_service", return_value=identity):
         report = MODULE.verify(
             {"services": [service]}, [], runner=fake_runner("41\n")
@@ -79,6 +108,7 @@ def test_verify_handles_unavailable_procfs_and_empty_lsof_result():
     service = {"name": "a1os-core", "port": 3011}
     identity = {"status": "verified", "pid": 41}
     with patch.object(MODULE, "proc_listener_pids", return_value=None), \
+         patch.object(MODULE, "ss_listener_pids", return_value=None), \
          patch.object(MODULE, "verify_service", return_value=identity):
         report = MODULE.verify(
             {"services": [service]}, [], runner=fake_runner("", 1)
@@ -128,6 +158,7 @@ def test_verify_blocks_lsof_listener_identity_mismatch():
     service = {"name": "a1os-core", "port": 3011}
     identity = {"status": "verified", "pid": 41}
     with patch.object(MODULE, "proc_listener_pids", return_value=[]), \
+         patch.object(MODULE, "ss_listener_pids", return_value=None), \
          patch.object(MODULE, "verify_service", return_value=identity):
         report = MODULE.verify(
             {"services": [service]}, [], runner=fake_runner("42\\n")
