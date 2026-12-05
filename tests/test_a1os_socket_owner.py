@@ -67,7 +67,7 @@ def test_verify_falls_back_to_lsof_when_procfs_scan_is_empty():
     with patch.object(MODULE, "proc_listener_pids", return_value=[]), \
          patch.object(MODULE, "verify_service", return_value=identity):
         report = MODULE.verify(
-            {"services": [service]}, [], runner=fake_runner("41\\n")
+            {"services": [service]}, [], runner=fake_runner("41\n")
         )
     assert report["passed"] is True
     assert report["services"][0]["status"] == "verified"
