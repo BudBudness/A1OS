@@ -67,7 +67,7 @@ def proc_listener_pids(port: int, proc_root: Path = Path("/proc")) -> list[int] 
                     target = os.readlink(fd)
                 except FileNotFoundError:
                     continue
-                match = re.fullmatch(r"socket:\\[(\\d+)\\]", target)
+                match = re.fullmatch(r"socket:\[(\d+)\]", target)
                 if match:
                     socket_inodes.add(match.group(1))
             tables = []
