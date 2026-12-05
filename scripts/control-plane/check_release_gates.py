@@ -36,6 +36,7 @@ REQUIRED = {
     "platform_api_launcher_safety_contract",
 }
 ACCEPTED = {"verified", "ci_verified"}
+APPROVAL_ACCEPTED = {"authorized"}
 RUNTIME_EVIDENCE_MAX_AGE_SECONDS = 900
 
 
@@ -122,7 +123,10 @@ def main() -> int:
         return 0
     gaps = []
     for gate in data["gates"]:
-        accepted = gate.get("status") in ACCEPTED
+        if gate.get("id") == "release_approval":
+            accepted = gate.get("status") in APPROVAL_ACCEPTED
+        else:
+            accepted = gate.get("status") in ACCEPTED
         if gate.get("id") == "runtime_service_ownership":
             accepted, reason = runtime_evidence_valid(args.runtime_evidence)
             if not accepted:
