@@ -7,9 +7,11 @@ process names alone, or a port's expected configuration.
 from __future__ import annotations
 
 import argparse
+import ctypes
 import json
 import os
 import re
+import socket
 import subprocess
 import sys
 from pathlib import Path
@@ -137,6 +139,70 @@ def proc_listener_pids(port: int, proc_root: Path = Path("/proc")) -> list[int] 
     return sorted(set(owners))
 
 
+
+def duplicate_process_fd(pid: int, target_fd: int) -> int:
+    """Duplicate a target process FD with pidfd_getfd (Linux syscall 438)."""
+    if not hasattr(os, "pidfd_open"):
+        raise OSError(getattr(os, "ENOSYS", 38), "pidfd_open_unavailable")
+    pidfd = os.pidfd_open(pid, 0)
+    try:
+        libc = ctypes.CDLL(None, use_errno=True)
+        syscall = libc.syscall
+        syscall.restype = ctypes.c_long
+        result = syscall(ctypes.c_long(438), ctypes.c_int(pidfd),
+                         ctypes.c_int(target_fd), ctypes.c_uint(0))
+        if result < 0:
+            error = ctypes.get_errno()
+            raise OSError(error, os.strerror(error))
+        return int(result)
+    finally:
+        os.close(pidfd)
+
+
+def pidfd_listener_fds(pid: int, port: int, proc_root: Path = Path("/proc"),
+                       duplicator=duplicate_process_fd) -> list[int] | None:
+    """Inspect the target PID's actual socket FDs for a bound TCP LISTEN socket.
+
+    Unlike /proc/net or inet_diag, this asks the owning process kernel FD
+    directly for SO_ACCEPTCONN and getsockname. None means Android/kernel
+    policy denied pidfd_getfd or the proc FD view was incomplete.
+    """
+    fd_dir = proc_root / str(pid) / "fd"
+    try:
+        entries = list(fd_dir.iterdir())
+    except OSError:
+        return None
+    listeners: list[int] = []
+    inspected = 0
+    for entry in entries:
+        try:
+            target = os.readlink(entry)
+        except FileNotFoundError:
+            continue
+        except OSError:
+            return None
+        if not re.fullmatch(r"socket:\\[\\d+\\]", target):
+            continue
+        try:
+            remote_fd = duplicator(pid, int(entry.name))
+        except OSError:
+            return None
+        try:
+            sock = socket.socket(fileno=remote_fd)
+            try:
+                inspected += 1
+                accepting = sock.getsockopt(socket.SOL_SOCKET, socket.SO_ACCEPTCONN)
+                local = sock.getsockname()
+                if accepting == 1 and len(local) >= 2 and int(local[1]) == port:
+                    listeners.append(int(entry.name))
+            finally:
+                sock.close()
+        except OSError:
+            return None
+    if inspected == 0:
+        return None
+    return sorted(listeners)
+
 def verify(config: dict, processes: list[dict], runner=subprocess.run,
            proc_root: Path = Path("/proc")) -> dict:
     results = []
@@ -148,8 +214,17 @@ def verify(config: dict, processes: list[dict], runner=subprocess.run,
             results.append({"service": service.get("name"), "status": "blocked",
                             "reason": "port_not_declared"})
             continue
+        identity = verify_service(service, processes)
+        expected_pid = identity.get("pid") if identity.get("status") == "verified" else None
         pids = proc_listener_pids(port, proc_root)
         ownership_method = "procfs-fd-to-tcp-inode"
+        if (not pids) and expected_pid is not None:
+            # pidfd_getfd can inspect SO_ACCEPTCONN on the process's actual
+            # socket FD even when Android denies /proc/net and NETLINK_SOCK_DIAG.
+            listener_fds = pidfd_listener_fds(expected_pid, port, proc_root)
+            if listener_fds:
+                pids = [expected_pid]
+                ownership_method = "pidfd-getfd-so-acceptconn"
         if not pids:
             # Android app UIDs may be denied /proc/net/tcp. Try kernel socket
             # diagnostics before lsof; ss can expose PID ownership via inet_diag.
@@ -177,8 +252,6 @@ def verify(config: dict, processes: list[dict], runner=subprocess.run,
                                     "status": "blocked", "reason": str(exc),
                                     "procfs_listener_pids": pids})
                     continue
-        identity = verify_service(service, processes)
-        expected_pid = identity.get("pid") if identity.get("status") == "verified" else None
         if len(pids) != 1:
             results.append({"service": service.get("name"), "port": port,
                             "status": "blocked", "reason": "listener_count_not_one",
