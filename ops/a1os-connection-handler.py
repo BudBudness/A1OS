@@ -62,7 +62,7 @@ def probe_connection_handler(
         client.settimeout(3)
         client.connect(("127.0.0.1", port))
         # Deliberately incomplete headers keep the accepted server-side FD open.
-        client.sendall(b"GET / HTTP/1.1\\r\\nHost: localhost\\r\\n")
+        client.sendall(b"GET / HTTP/1.1\r\nHost: localhost\r\n")
         for _ in range(attempts):
             sleeper(0.1)
             accepted = fd_reader(pid, proc_root) - before
