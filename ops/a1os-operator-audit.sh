@@ -43,8 +43,26 @@ else
   echo "PORT_OWNERSHIP=BLOCKED ss-not-installed"
 fi
 
-echo "===== LOCAL HEALTH SNAPSHOT ====="
-python3 "$ROOT/ops/a1os-runtime-probe.py" --timeout 2
+echo "===== UNIFIED RUNTIME ACCEPTANCE ====="
+ACCEPTANCE_REPORT="$HOME/.cache/a1os/runtime-acceptance.json"
+mkdir -p "$(dirname "$ACCEPTANCE_REPORT")"
+if python3 "$ROOT/ops/a1os-connection-handler.py" --root "$ROOT" --config "$ROOT/ops/services.json" > "$ACCEPTANCE_REPORT"; then
+  python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print("RUNTIME_ACCEPTANCE=PASS"); print("SCOPE="+d.get("scope","unknown")); print("LISTENER_OWNERSHIP="+("VERIFIED" if d.get("listener_ownership_verified") else "NOT_VERIFIED")); [print("SERVICE=%s STATUS=%s PID=%s HEALTH=%s ACCEPTED_FD=%s" % (x.get("service"),x.get("status"),(x.get("process_identity") or {}).get("pid","-"),(x.get("health") or {}).get("http_status","-"),bool((x.get("accepted_socket_fds") or [])))) for x in d.get("services",[])]' "$ACCEPTANCE_REPORT"
+else
+  result=$?
+  python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print("RUNTIME_ACCEPTANCE=BLOCKED"); print("SCOPE="+d.get("scope","unknown")); print("LISTENER_OWNERSHIP="+("VERIFIED" if d.get("listener_ownership_verified") else "NOT_VERIFIED")); [print("SERVICE=%s STATUS=%s REASON=%s" % (x.get("service"),x.get("status"),x.get("reason","-"))) for x in d.get("services",[])]' "$ACCEPTANCE_REPORT" 2>/dev/null || true
+  echo "RUNTIME_ACCEPTANCE=BLOCKED exit=$result"
+fi
+
+echo "===== VERIFIED LISTENER OWNERSHIP ====="
+SOCKET_REPORT="$HOME/.cache/a1os/runtime-socket-ownership.json"
+if python3 "$ROOT/ops/a1os-socket-owner.py" --config "$ROOT/ops/services.json" > "$SOCKET_REPORT"; then
+  python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print("LISTENER_OWNERSHIP=PASS"); [print("SERVICE=%s STATUS=%s PID=%s METHOD=%s" % (x.get("service"),x.get("status"),x.get("pid","-"),x.get("ownership_method","-"))) for x in d.get("services",[])]' "$SOCKET_REPORT"
+else
+  result=$?
+  python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print("LISTENER_OWNERSHIP=BLOCKED"); [print("SERVICE=%s STATUS=%s REASON=%s" % (x.get("service"),x.get("status"),x.get("reason","-"))) for x in d.get("services",[])]' "$SOCKET_REPORT" 2>/dev/null || true
+  echo "LISTENER_OWNERSHIP=BLOCKED exit=$result"
+fi
 
 echo "===== WATCHDOG SCHEDULING ====="
 if command -v crontab >/dev/null 2>&1; then
