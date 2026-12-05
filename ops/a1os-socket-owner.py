@@ -72,7 +72,7 @@ def ss_listener_pids(port: int, runner=subprocess.run) -> list[int] | None:
             continue
         if local_port != port:
             continue
-        pids = [int(value) for value in re.findall(r"pid=(\\d+)", line)]
+        pids = [int(value) for value in re.findall(r"pid=(\d+)", line)]
         if pids:
             owners.extend(pids)
         else:
