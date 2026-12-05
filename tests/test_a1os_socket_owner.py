@@ -1,6 +1,7 @@
 import importlib.util
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import patch
 
 MODULE_PATH = Path(__file__).parents[1] / "ops" / "a1os-socket-owner.py"
 SPEC = importlib.util.spec_from_file_location("a1os_socket_owner", MODULE_PATH)
@@ -58,3 +59,18 @@ def test_proc_listener_pids_maps_socket_inode_to_process_fd(tmp_path):
 
 def test_proc_listener_pids_returns_none_when_procfs_is_unavailable(tmp_path):
     assert MODULE.proc_listener_pids(3011, tmp_path / "missing") is None
+
+
+def test_verify_falls_back_to_lsof_when_procfs_scan_is_empty():
+    service = {"name": "a1os-core", "port": 3011}
+    identity = {"status": "verified", "pid": 41}
+    with patch.object(MODULE, "proc_listener_pids", return_value=[]), \
+         patch.object(MODULE, "verify_service", return_value=identity):
+        report = MODULE.verify(
+            {"services": [service]}, [], runner=fake_runner("41\\n")
+        )
+    assert report["passed"] is True
+    assert report["services"][0]["status"] == "verified"
+    assert report["services"][0]["ownership_method"] == (
+        "lsof-listener-pid-after-empty-procfs-scan"
+    )
