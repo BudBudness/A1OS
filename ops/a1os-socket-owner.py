@@ -232,6 +232,7 @@ def verify(config: dict, processes: list[dict], runner=subprocess.run,
             continue
         identity = verify_service(service, processes)
         expected_pid = identity.get("pid") if identity.get("status") == "verified" else None
+        pids = proc_listener_pids(port, proc_root)
         evidence = {"procfs": {"status": "unavailable" if pids is None else ("listener_found" if pids else "no_listener_found"),
                                 "listener_pids": pids}}
         ownership_method = "procfs-fd-to-tcp-inode"
