@@ -35,7 +35,7 @@ class ConnectionHandlerTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             (root / "state").mkdir()
-            (root / "state/a1os-core.pid").write_text("123\\n")
+            (root / "state/a1os-core.pid").write_text("123\n")
             service = {"name": "core", "supervision": {
                 "kind": "launcher_pidfile", "pidfile": "state/a1os-core.pid"}}
             result = MODULE.verify_supervision(service, 123, root)
@@ -47,7 +47,7 @@ class ConnectionHandlerTests(unittest.TestCase):
         service = {"name": "little-oaks", "supervision": {
             "kind": "runit", "service_name": "little-oaks"}}
         runner = lambda *args, **kwargs: subprocess.CompletedProcess(
-            args[0], 0, "run: little-oaks: (pid 123) 10s\\n", "")
+            args[0], 0, "run: little-oaks: (pid 123) 10s\n", "")
         result = MODULE.verify_supervision(
             service, 123, Path("/"), runner=runner, which=lambda _: "/usr/bin/sv")
         self.assertEqual(result["status"], "verified")
