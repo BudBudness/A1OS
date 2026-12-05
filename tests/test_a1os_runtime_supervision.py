@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import importlib.util
 import unittest
+import tempfile
 from pathlib import Path
+from unittest.mock import patch
 
 SCRIPT = Path(__file__).resolve().parents[1] / "ops" / "a1os-runtime-supervision.py"
 SPEC = importlib.util.spec_from_file_location("a1os_runtime_supervision", SCRIPT)
@@ -41,6 +43,15 @@ class RuntimeSupervisionTests(unittest.TestCase):
             MODULE.probe_health("http://127.0.0.1:3011/v1/health", opener=fail)["status"],
             "blocked",
         )
+
+    def test_process_start_epoch_uses_proc_uptime_without_btime(self):
+        with tempfile.TemporaryDirectory() as directory:
+            proc_root = Path(directory)
+            (proc_root / "uptime").write_text("100.00 250.00\\n")
+            with patch.object(MODULE.os, "sysconf", return_value=100), patch.object(MODULE.time, "time", return_value=1000.0):
+                self.assertEqual(MODULE.process_start_epoch(123, "2000", proc_root), 920.0)
+        with tempfile.TemporaryDirectory() as directory:
+            self.assertIsNone(MODULE.process_start_epoch(123, "2000", Path(directory)))
 
     def test_supervision_config_requires_explicit_method(self):
         self.assertEqual(
