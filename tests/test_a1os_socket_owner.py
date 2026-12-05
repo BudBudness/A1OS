@@ -101,7 +101,7 @@ def test_verify_falls_back_to_lsof_when_procfs_scan_is_empty():
     assert report["passed"] is True
     assert report["services"][0]["status"] == "verified"
     assert report["services"][0]["ownership_method"] == (
-        "lsof-listener-pid-after-empty-procfs-scan"
+        "lsof-listener-pid"
     )
 
 def test_verify_handles_unavailable_procfs_and_empty_lsof_result():
