@@ -150,7 +150,7 @@ def verify_supervision(service: dict, expected_pid: int, root: Path,
                     "detail": type(exc).__name__}
         output = (result.stdout or "").strip()
         match = re.match(
-            r"^run:\\s*" + re.escape(service_name) + r":\\s*\\(pid\\s+(\\d+)\\)",
+            r"^run:\s*" + re.escape(service_name) + r":\s*\(pid\s+(\d+)\)",
             output,
         )
         if result.returncode != 0 or not match:
