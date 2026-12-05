@@ -1,4 +1,6 @@
 import importlib.util
+import subprocess
+import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -29,6 +31,37 @@ class FakeSocket:
 
 
 class ConnectionHandlerTests(unittest.TestCase):
+    def test_launcher_pidfile_must_match_verified_process(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "state").mkdir()
+            (root / "state/a1os-core.pid").write_text("123\\n")
+            service = {"name": "core", "supervision": {
+                "kind": "launcher_pidfile", "pidfile": "state/a1os-core.pid"}}
+            result = MODULE.verify_supervision(service, 123, root)
+            self.assertEqual(result["status"], "verified")
+            mismatch = MODULE.verify_supervision(service, 124, root)
+            self.assertEqual(mismatch["reason"], "supervisor_pid_mismatch")
+
+    def test_runit_status_pid_must_match_verified_process(self):
+        service = {"name": "little-oaks", "supervision": {
+            "kind": "runit", "service_name": "little-oaks"}}
+        runner = lambda *args, **kwargs: subprocess.CompletedProcess(
+            args[0], 0, "run: little-oaks: (pid 123) 10s\\n", "")
+        result = MODULE.verify_supervision(
+            service, 123, Path("/"), runner=runner, which=lambda _: "/usr/bin/sv")
+        self.assertEqual(result["status"], "verified")
+        mismatch = MODULE.verify_supervision(
+            service, 124, Path("/"), runner=runner, which=lambda _: "/usr/bin/sv")
+        self.assertEqual(mismatch["reason"], "supervisor_pid_mismatch")
+
+    def test_runit_unavailable_fails_closed(self):
+        service = {"name": "api", "supervision": {
+            "kind": "runit", "service_name": "api"}}
+        result = MODULE.verify_supervision(
+            service, 123, Path("/"), which=lambda _: None)
+        self.assertEqual(result["reason"], "runit_sv_unavailable")
+
     def test_probe_verifies_new_socket_fd_in_expected_process(self):
         snapshots = iter([{"socket:[10]"}, {"socket:[10]", "socket:[11]"}])
         client = FakeSocket()
@@ -79,6 +112,9 @@ class ConnectionHandlerTests(unittest.TestCase):
         process = {"pid": 123}
         with patch.object(
             MODULE._IDENTITY, "verify_service",
+            return_value={"status": "verified", "pid": 123},
+        ), patch.object(
+            MODULE, "verify_supervision",
             return_value={"status": "verified", "pid": 123},
         ), patch.object(
             MODULE, "probe_connection_handler",
