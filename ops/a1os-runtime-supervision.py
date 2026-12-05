@@ -90,12 +90,20 @@ def process_parent(pid: int, proc_root: Path) -> int | None:
 
 
 def process_start_epoch(pid: int, start_ticks: str, proc_root: Path) -> float | None:
+    """Estimate wall-clock process start from procfs uptime and kernel start ticks.
+
+    Android builds may omit btime from /proc/stat. /proc/uptime plus the
+    process start-time ticks provides the same boot-relative calculation
+    without depending on that optional stat field.
+    """
     try:
-        btime_line = next(line for line in (proc_root / "stat").read_text().splitlines() if line.startswith("btime "))
-        boot_epoch = int(btime_line.split()[1])
+        uptime_seconds = float((proc_root / "uptime").read_text().split()[0])
+        ticks = int(start_ticks)
         ticks_per_second = int(os.sysconf("SC_CLK_TCK"))
-        return boot_epoch + int(start_ticks) / ticks_per_second
-    except (OSError, ValueError, StopIteration, KeyError):
+        if uptime_seconds < 0 or ticks < 0 or ticks_per_second <= 0:
+            return None
+        return time.time() - (uptime_seconds - ticks / ticks_per_second)
+    except (OSError, ValueError, IndexError, KeyError):
         return None
 
 
