@@ -20,13 +20,12 @@ def test_release_gate_manifest_is_complete_and_remains_blocked():
     assert len(manifest["gates"]) == len(EVALUATOR.REQUIRED)
     assert manifest["release_status"] == "BLOCKED"
     assert manifest["production_deployment_enabled"] is False
-    for gate_id in (
-        "runtime_service_ownership",
-        "isolated_staging",
-        "release_approval",
-    ):
+    for gate_id in ("runtime_service_ownership", "isolated_staging"):
         gate = next(item for item in manifest["gates"] if item["id"] == gate_id)
         assert gate["status"] not in EVALUATOR.ACCEPTED
+
+    approval = next(item for item in manifest["gates"] if item["id"] == "release_approval")
+    assert approval["status"] in EVALUATOR.APPROVAL_ACCEPTED
 
 
 def test_release_evaluator_fails_closed_for_unverified_runtime_gates():
