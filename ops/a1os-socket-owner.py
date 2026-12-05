@@ -158,6 +158,14 @@ def verify(config: dict, processes: list[dict], runner=subprocess.run,
                 pids = ss_pids
                 if ss_pids:
                     ownership_method = "ss-inet-diag-listener-pid"
+            elif "com.termux" in os.environ.get("PREFIX", "") or os.environ.get("TERMUX_VERSION"):
+                # Termux/Android builds may ship an lsof binary that crashes
+                # against Android procfs. Do not invoke it as a fallback.
+                results.append({"service": service.get("name"), "port": port,
+                                "status": "blocked",
+                                "reason": "android_ss_process_ownership_unavailable",
+                                "procfs_listener_pids": pids})
+                continue
             else:
                 try:
                     lsof_pids = listener_pids(port, runner)
