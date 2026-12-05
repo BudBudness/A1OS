@@ -181,7 +181,7 @@ def pidfd_listener_fds(pid: int, port: int, proc_root: Path = Path("/proc"),
             continue
         except OSError:
             return None
-        if not re.fullmatch(r"socket:\\[\\d+\\]", target):
+        if not re.fullmatch(r"socket:\[\d+\]", target):
             continue
         try:
             remote_fd = duplicator(pid, int(entry.name))
