@@ -31,6 +31,30 @@ class FakeSocket:
 
 
 class ConnectionHandlerTests(unittest.TestCase):
+    def test_health_probe_rejects_non_loopback_target(self):
+        result = MODULE.probe_health("http://example.com/health")
+        self.assertEqual(result["status"], "blocked")
+        self.assertEqual(result["reason"], "health_url_not_loopback_http")
+
+    def test_health_probe_rejects_non_success_status(self):
+        class Response:
+            status = 503
+            def read(self, size):
+                return b"unavailable"
+        class Connection:
+            def __init__(self, *args, **kwargs):
+                pass
+            def request(self, *args, **kwargs):
+                pass
+            def getresponse(self):
+                return Response()
+            def close(self):
+                pass
+        with patch.object(MODULE.http.client, "HTTPConnection", Connection):
+            result = MODULE.probe_health("http://127.0.0.1:3011/health")
+        self.assertEqual(result["status"], "blocked")
+        self.assertEqual(result["http_status"], 503)
+
     def test_launcher_pidfile_must_match_verified_process(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -106,7 +130,7 @@ class ConnectionHandlerTests(unittest.TestCase):
 
     def test_verify_skips_observer_and_uses_verified_process_identity(self):
         config = {"services": [
-            {"name": "core", "port": 3011, "process_identity": {}},
+            {"name": "core", "port": 3011, "health_local": "http://127.0.0.1:3011/v1/health", "process_identity": {}},
             {"name": "observer", "type": "observer"},
         ]}
         process = {"pid": 123}
@@ -116,6 +140,9 @@ class ConnectionHandlerTests(unittest.TestCase):
         ), patch.object(
             MODULE, "verify_supervision",
             return_value={"status": "verified", "pid": 123},
+        ), patch.object(
+            MODULE, "probe_health",
+            return_value={"status": "verified", "http_status": 200},
         ), patch.object(
             MODULE, "probe_connection_handler",
             return_value={"status": "verified", "pid": 123},
