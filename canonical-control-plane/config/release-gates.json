@@ -36,7 +36,7 @@
     {
       "id": "isolated_staging",
       "status": "not_verified",
-      "evidence": "2026-12-04: Cloudflare isolated D1 staging workflow 47330935918 passed authenticated enqueue/persistence/idempotency/claim/completion/retry/terminal-failure/stale-recovery and Python DurableQueue client. Platform API isolated staging smoke passed locally with liveness, readiness, auth, tenant isolation, persistence, session revocation, SQLite integrity and backup/restore/rollback. Cloudflare staging health returned HTTP 200 and unauthenticated queue access returned HTTP 401. Platform API CI staging run 47336141619 passed. Full deployed staging of all vertical services and live Termux runtime verification remain outstanding."
+      "evidence": "2026-12-06: Existing evidence retained: Cloudflare D1 queue live acceptance workflow 47330935918 passed queue lifecycle and Python DurableQueue client; Platform API isolated staging smoke and CI run 47336141619 passed; vertical build/architecture preflight run 47577207573 passed; fresh Termux runtime-supervision evidence is now accepted by the release evaluator. These are not proof that the canonical control-plane staging environment is operational. The approved STAGING_ENVIRONMENT_SPEC defines a dedicated control-plane staging Worker and dedicated staging-only resources; it explicitly excludes Pages, Queues, Durable Objects and other products unless separately justified and approved. Canonical staging remains not verified because its resource registry and exact isolated resource IDs, deployment identity, independent approver, numeric spend/usage caps, alert and suspension controls, staging backup/restore and rollback rehearsal, and independent acceptance evidence are not complete. Provisioning/deployment remains blocked pending the specification's separate approvals. The vertical workflow is build/architecture preflight only; it does not deploy vertical applications."
     },
     {
       "id": "backup_restore_and_rollback",
@@ -61,7 +61,7 @@
     {
       "id": "protected_environment_reviewers",
       "status": "verified",
-      "evidence": "2026-12-04: GitHub API verification for Production \u2013 a1-os: required reviewer BudBudness (ID 210061945); prevent_self_review=true; can_admins_bypass=false."
+      "evidence": "2026-12-04: GitHub API verification for Production – a1-os: required reviewer BudBudness (ID 210061945); prevent_self_review=true; can_admins_bypass=false."
     },
     {
       "id": "static_runtime_root_resolution_contract",
