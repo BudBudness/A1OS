@@ -85,6 +85,71 @@ def test_proc_listener_pids_maps_socket_inode_to_process_fd(tmp_path):
     assert MODULE.proc_listener_pids(3011, proc) == [123]
 
 
+
+def test_pidfd_listener_fds_detects_actual_listening_socket(tmp_path):
+    import os
+    import socket
+
+    proc = tmp_path / "proc"
+    fd_dir = proc / "123" / "fd"
+    fd_dir.mkdir(parents=True)
+    (fd_dir / "7").symlink_to("socket:[98765]")
+    listener = socket.socket()
+    listener.bind(("127.0.0.1", 0))
+    listener.listen()
+    port = listener.getsockname()[1]
+    try:
+        result = MODULE.pidfd_listener_fds(
+            123, port, proc,
+            duplicator=lambda pid, fd: os.dup(listener.fileno()),
+        )
+        assert result == [7]
+    finally:
+        listener.close()
+
+
+def test_pidfd_listener_fds_rejects_connected_non_listener_socket(tmp_path):
+    import os
+    import socket
+
+    proc = tmp_path / "proc"
+    fd_dir = proc / "123" / "fd"
+    fd_dir.mkdir(parents=True)
+    (fd_dir / "8").symlink_to("socket:[98766]")
+    left, right = socket.socketpair()
+    try:
+        result = MODULE.pidfd_listener_fds(
+            123, 3011, proc,
+            duplicator=lambda pid, fd: os.dup(left.fileno()),
+        )
+        assert result == []
+    finally:
+        left.close()
+        right.close()
+
+
+def test_pidfd_listener_fds_fails_closed_when_pidfd_getfd_is_denied(tmp_path):
+    proc = tmp_path / "proc"
+    fd_dir = proc / "123" / "fd"
+    fd_dir.mkdir(parents=True)
+    (fd_dir / "7").symlink_to("socket:[98765]")
+    def denied(pid, fd):
+        raise PermissionError("pidfd_getfd denied")
+    assert MODULE.pidfd_listener_fds(123, 3011, proc, duplicator=denied) is None
+
+
+def test_verify_uses_pidfd_listener_ownership_when_proc_net_and_ss_are_unavailable():
+    service = {"name": "a1os-core", "port": 3011}
+    identity = {"status": "verified", "pid": 41}
+    with patch.object(MODULE, "proc_listener_pids", return_value=None), \\
+         patch.object(MODULE, "pidfd_listener_fds", return_value=[5]), \\
+         patch.object(MODULE, "ss_listener_pids", return_value=None), \\
+         patch.object(MODULE, "verify_service", return_value=identity):
+        report = MODULE.verify({"services": [service]}, [], runner=fake_runner())
+    assert report["passed"] is True
+    assert report["services"][0]["pid"] == 41
+    assert report["services"][0]["ownership_method"] == "pidfd-getfd-so-acceptconn"
+
 def test_proc_listener_pids_returns_none_when_procfs_is_unavailable(tmp_path):
     assert MODULE.proc_listener_pids(3011, tmp_path / "missing") is None
 
