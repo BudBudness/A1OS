@@ -62,6 +62,18 @@ else
   echo "SOCKET_OWNERSHIP=BLOCKED exit=$result"
 fi
 
+echo "===== RUNTIME SUPERVISION EVIDENCE ====="
+SUPERVISION_REPORT="$HOME/.cache/a1os/runtime-supervision-evidence.json"
+mkdir -p "$(dirname "$SUPERVISION_REPORT")"
+if python3 "$ROOT/ops/a1os-runtime-supervision.py" --root "$ROOT" --config "$ROOT/ops/services.json" > "$SUPERVISION_REPORT"; then
+  cat "$SUPERVISION_REPORT"
+  echo "RUNTIME_SUPERVISION=PASS"
+else
+  result=$?
+  cat "$SUPERVISION_REPORT" 2>/dev/null || true
+  echo "RUNTIME_SUPERVISION=BLOCKED exit=$result"
+fi
+
 echo "===== LOCAL HEALTH SNAPSHOT ====="
 python3 "$ROOT/ops/a1os-runtime-probe.py" --timeout 2
 
