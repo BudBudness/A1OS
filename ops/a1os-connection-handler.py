@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import importlib.util
+import http.client
 import json
 import os
 import re
@@ -16,8 +17,6 @@ import socket
 import subprocess
 import sys
 import time
-import urllib.error
-import urllib.request
 from pathlib import Path
 from typing import Callable
 
@@ -174,29 +173,30 @@ def verify_supervision(service: dict, expected_pid: int, root: Path,
 
 
 def probe_health(url: str, timeout: float = 3.0) -> dict:
-    """Check a declared loopback HTTP health endpoint without following redirects."""
+    """Check a declared loopback HTTP endpoint without following redirects."""
     from urllib.parse import urlsplit
     parsed = urlsplit(url)
     if parsed.scheme != "http" or parsed.hostname not in {"127.0.0.1", "localhost"}:
         return {"status": "blocked", "reason": "health_url_not_loopback_http",
                 "url": url}
-    request = urllib.request.Request(url, headers={"Accept": "application/json"})
+    connection = http.client.HTTPConnection(parsed.hostname, parsed.port or 80,
+                                            timeout=timeout)
+    path = parsed.path or "/"
+    if parsed.query:
+        path += "?" + parsed.query
     try:
-        opener = urllib.request.build_opener(
-            urllib.request.HTTPHandler(),
-            urllib.request.HTTPSHandler(),
-        )
-        with opener.open(request, timeout=timeout) as response:
-            code = response.status
-            return {"status": "verified" if 200 <= code < 300 else "blocked",
-                    "http_status": code, "url": url}
-    except urllib.error.HTTPError as exc:
-        return {"status": "blocked", "http_status": exc.code, "url": url,
-                "reason": "health_http_error"}
-    except (OSError, urllib.error.URLError, TimeoutError) as exc:
+        connection.request("GET", path, headers={"Accept": "application/json"})
+        response = connection.getresponse()
+        code = response.status
+        response.read(1024)
+        return {"status": "verified" if 200 <= code < 300 else "blocked",
+                "http_status": code, "url": url}
+    except (OSError, http.client.HTTPException, TimeoutError) as exc:
         return {"status": "blocked", "url": url,
                 "reason": "health_probe_failed",
                 "detail": f"{type(exc).__name__}: {exc}"}
+    finally:
+        connection.close()
 
 
 def verify(config: dict, processes: list[dict], proc_root: Path = Path("/proc"), root: Path = Path.cwd()) -> dict:
