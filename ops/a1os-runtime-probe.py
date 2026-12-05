@@ -5,16 +5,38 @@ from __future__ import annotations
 import argparse
 import datetime
 import json
+from pathlib import Path
 import socket
 import urllib.error
 import urllib.request
 
 
-PORTS = (3011, 3012, 3013, 8080)
-HEALTH_URLS = {
-    3011: "http://127.0.0.1:3011/v1/health",
-    3013: "http://127.0.0.1:3013/v1/health",
-}
+DEFAULT_CONFIG = Path(__file__).with_name("services.json")
+
+
+def local_services(config: dict) -> list[dict]:
+    """Return registered local services; observers have no local listener."""
+    services = config.get("services")
+    if not isinstance(services, list):
+        raise ValueError("services must be a list")
+    selected = []
+    for service in services:
+        if service.get("type") == "observer":
+            continue
+        port = service.get("port")
+        health_url = service.get("health_local")
+        if not isinstance(port, int) or not 1 <= port <= 65535:
+            raise ValueError(f"invalid local service port: {service.get('name')}")
+        if not isinstance(health_url, str) or not health_url.startswith("http://127.0.0.1:"):
+            raise ValueError(f"invalid loopback health URL: {service.get('name')}")
+        selected.append(service)
+    if not selected or len({service["port"] for service in selected}) != len(selected):
+        raise ValueError("local services must be non-empty with unique ports")
+    return selected
+
+
+def load_config(path: Path = DEFAULT_CONFIG) -> dict:
+    return json.loads(path.read_text(encoding="utf-8"))
 
 
 def probe_tcp(port: int, timeout: float) -> dict:
@@ -47,19 +69,21 @@ def collect_snapshot(
     *,
     tcp_probe_fn=None,
     http_probe_fn=None,
+    config: dict | None = None,
 ) -> dict:
-    """Collect reachability only; this deliberately does not claim ownership."""
+    """Collect registry-scoped reachability only; never claim ownership."""
     if timeout <= 0:
         raise ValueError("timeout must be positive")
     tcp_check = tcp_probe_fn or probe_tcp
     http_check = http_probe_fn or probe_http_status
+    services = local_services(config if config is not None else load_config())
     ports = {}
-    for port in PORTS:
-        entry = {"tcp": tcp_check(port, timeout)}
-        health_url = HEALTH_URLS.get(port)
-        if health_url:
-            entry["health"] = http_check(health_url, timeout)
-        ports[str(port)] = entry
+    for service in services:
+        port = service["port"]
+        ports[str(port)] = {
+            "tcp": tcp_check(port, timeout),
+            "health": http_check(service["health_local"], timeout),
+        }
     return {
         "observed_at_utc": datetime.datetime.now(datetime.UTC)
         .isoformat()
@@ -75,7 +99,7 @@ def main() -> int:
     parser.add_argument("--timeout", type=float, default=2.0)
     args = parser.parse_args()
     try:
-        snapshot = collect_snapshot(timeout=args.timeout)
+        snapshot = collect_snapshot(timeout=args.timeout, config=load_config())
     except ValueError as exc:
         parser.error(str(exc))
     print(json.dumps(snapshot, indent=2, sort_keys=True))
