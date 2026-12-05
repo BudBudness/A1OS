@@ -110,13 +110,19 @@ def verify(config: dict, processes: list[dict], runner=subprocess.run,
             continue
         pids = proc_listener_pids(port, proc_root)
         ownership_method = "procfs-fd-to-tcp-inode"
-        if pids is None:
+        if not pids:
+            # Android may expose readable per-process TCP tables while hiding
+            # the corresponding socket FD inode mapping. An empty procfs scan
+            # is therefore not conclusive; cross-check with lsof before failing.
             try:
-                pids = listener_pids(port, runner)
-                ownership_method = "lsof-listener-pid"
+                lsof_pids = listener_pids(port, runner)
+                if lsof_pids:
+                    pids = lsof_pids
+                    ownership_method = "lsof-listener-pid-after-empty-procfs-scan"
             except (OSError, subprocess.TimeoutExpired, RuntimeError) as exc:
                 results.append({"service": service.get("name"), "port": port,
-                                "status": "blocked", "reason": str(exc)})
+                                "status": "blocked", "reason": str(exc),
+                                "procfs_listener_pids": pids})
                 continue
         identity = verify_service(service, processes)
         expected_pid = identity.get("pid") if identity.get("status") == "verified" else None
