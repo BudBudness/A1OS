@@ -55,15 +55,17 @@ class RuntimeSupervisionTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             proc_root = Path(directory)
             (proc_root / "uptime").mkdir()
-            with patch.object(MODULE.os, "sysconf", return_value=100), \\
-                 patch.object(MODULE.time, "clock_gettime", return_value=100.0), \\
-                 patch.object(MODULE.time, "time", return_value=1000.0):
-                self.assertEqual(MODULE.process_start_epoch(123, "2000", proc_root), 920.0)
+            with patch.object(MODULE.os, "sysconf", return_value=100):
+                with patch.object(MODULE.time, "clock_gettime", return_value=100.0):
+                    with patch.object(MODULE.time, "time", return_value=1000.0):
+                        self.assertEqual(MODULE.process_start_epoch(123, "2000", proc_root), 920.0)
 
     def test_process_start_epoch_fails_closed_when_both_clocks_are_unavailable(self):
         with tempfile.TemporaryDirectory() as directory:
+            proc_root = Path(directory)
+            (proc_root / "uptime").mkdir()
             with patch.object(MODULE.time, "clock_gettime", side_effect=OSError):
-                self.assertIsNone(MODULE.process_start_epoch(123, "2000", Path(directory)))
+                self.assertIsNone(MODULE.process_start_epoch(123, "2000", proc_root))
 
     def test_supervision_config_requires_explicit_method(self):
         self.assertEqual(
