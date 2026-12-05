@@ -80,7 +80,14 @@ if __name__ == "__main__":
 
 
 
-    def test_socket_ownership_is_required_and_pid_must_match(self):
+if __name__ == "__main__":
+    unittest.main()
+
+
+
+
+
+def test_socket_ownership_is_required_and_pid_must_match():
         config = {"services": [
             {"name": "core", "type": "control-plane", "port": 3011,
              "health_local": "http://127.0.0.1:3011/health",
@@ -98,8 +105,8 @@ if __name__ == "__main__":
              }), \\
              patch.object(MODULE, "probe_health", return_value={"status": "healthy"}):
             report = MODULE.verify(config, Path("."), socket_verifier=socket_ok)
-        self.assertTrue(report["socket_ownership_verified"])
-        self.assertTrue(report["passed"])
+        assert report["socket_ownership_verified"] is True
+        assert report["passed"] is True
 
         def wrong_owner(_config, _processes, **_kwargs):
             return {"passed": True, "services": [
@@ -111,5 +118,5 @@ if __name__ == "__main__":
              }), \\
              patch.object(MODULE, "probe_health", return_value={"status": "healthy"}):
             report = MODULE.verify(config, Path("."), socket_verifier=wrong_owner)
-        self.assertFalse(report["socket_ownership_verified"])
-        self.assertFalse(report["passed"])
+        assert report["socket_ownership_verified"] is False
+        assert report["passed"] is False
