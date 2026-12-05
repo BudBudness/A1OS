@@ -43,6 +43,46 @@ def listener_pids(port: int, runner=subprocess.run) -> list[int]:
     return sorted(set(values))
 
 
+
+def ss_listener_pids(port: int, runner=subprocess.run) -> list[int] | None:
+    """Resolve listener PIDs from Linux inet_diag via ss.
+
+    None means ss is unavailable, denied, or did not expose process ownership.
+    An empty list means ss completed and showed no LISTEN socket on the port.
+    """
+    try:
+        result = runner(
+            ["ss", "-H", "-ltnp"], capture_output=True, text=True,
+            timeout=5, check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    if result.returncode != 0:
+        return None
+    owners: list[int] = []
+    matched_listener_without_pid = False
+    for line in (result.stdout or "").splitlines():
+        fields = line.split()
+        if len(fields) < 4 or fields[0].upper() != "LISTEN":
+            continue
+        endpoint = fields[3]
+        try:
+            local_port = int(endpoint.rsplit(":", 1)[1])
+        except (ValueError, IndexError):
+            continue
+        if local_port != port:
+            continue
+        pids = [int(value) for value in re.findall(r"pid=(\\d+)", line)]
+        if pids:
+            owners.extend(pids)
+        else:
+            matched_listener_without_pid = True
+    if matched_listener_without_pid:
+        return None
+    return sorted(set(owners))
+
+
+
 def proc_listener_pids(port: int, proc_root: Path = Path("/proc")) -> list[int] | None:
     """Resolve listening socket inodes against process-owned FDs.
 
@@ -111,19 +151,24 @@ def verify(config: dict, processes: list[dict], runner=subprocess.run,
         pids = proc_listener_pids(port, proc_root)
         ownership_method = "procfs-fd-to-tcp-inode"
         if not pids:
-            # Android may expose readable per-process TCP tables while hiding
-            # the corresponding socket FD inode mapping. An empty procfs scan
-            # is therefore not conclusive; cross-check with lsof before failing.
-            try:
-                lsof_pids = listener_pids(port, runner)
-                pids = lsof_pids
-                if lsof_pids:
-                    ownership_method = "lsof-listener-pid-after-empty-procfs-scan"
-            except (OSError, subprocess.TimeoutExpired, RuntimeError) as exc:
-                results.append({"service": service.get("name"), "port": port,
-                                "status": "blocked", "reason": str(exc),
-                                "procfs_listener_pids": pids})
-                continue
+            # Android app UIDs may be denied /proc/net/tcp. Try kernel socket
+            # diagnostics before lsof; ss can expose PID ownership via inet_diag.
+            ss_pids = ss_listener_pids(port, runner)
+            if ss_pids is not None:
+                pids = ss_pids
+                if ss_pids:
+                    ownership_method = "ss-inet-diag-listener-pid"
+            else:
+                try:
+                    lsof_pids = listener_pids(port, runner)
+                    pids = lsof_pids
+                    if lsof_pids:
+                        ownership_method = "lsof-listener-pid"
+                except (OSError, subprocess.TimeoutExpired, RuntimeError) as exc:
+                    results.append({"service": service.get("name"), "port": port,
+                                    "status": "blocked", "reason": str(exc),
+                                    "procfs_listener_pids": pids})
+                    continue
         identity = verify_service(service, processes)
         expected_pid = identity.get("pid") if identity.get("status") == "verified" else None
         if len(pids) != 1:
@@ -140,7 +185,7 @@ def verify(config: dict, processes: list[dict], runner=subprocess.run,
                             "process_identity": identity})
     return {
         "schema": "a1os.runtime-socket-ownership/v1",
-        "method": "procfs-fd-tcp-inode-or-lsof-cross-checked-against-procfs-identity",
+        "method": "procfs-fd-tcp-inode-or-ss-inet-diag-or-lsof-cross-checked-against-procfs-identity",
         "passed": bool(results) and all(x["status"] == "verified" for x in results),
         "services": results,
     }
