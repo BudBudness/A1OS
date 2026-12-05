@@ -41,7 +41,7 @@ def test_listener_pids_rejects_tool_failure():
 
 
 def test_proc_listener_pids_maps_socket_inode_to_process_fd(tmp_path):
-    import os
+
     proc = tmp_path / "proc"
     process = proc / "123"
     fd = process / "fd"
@@ -50,8 +50,8 @@ def test_proc_listener_pids_maps_socket_inode_to_process_fd(tmp_path):
     net.mkdir(parents=True)
     (fd / "7").symlink_to("socket:[98765]")
     (net / "tcp").write_text(
-        "sl local_address rem_address st tx_queue rx_queue tr tm->when retrnsmt uid timeout inode\\n"
-        "0: 0100007F:0BC3 00000000:0000 0A 00000000:00000000 00:00000000 00000000 1000 0 98765\\n"
+        "sl local_address rem_address st tx_queue rx_queue tr tm->when retrnsmt uid timeout inode\n"
+        "0: 0100007F:0BC3 00000000:0000 0A 00000000:00000000 00:00000000 00000000 1000 0 98765\n"
     )
     assert MODULE.proc_listener_pids(3011, proc) == [123]
 
