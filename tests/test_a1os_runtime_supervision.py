@@ -77,3 +77,39 @@ class RuntimeSupervisionTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+
+    def test_socket_ownership_is_required_and_pid_must_match(self):
+        config = {"services": [
+            {"name": "core", "type": "control-plane", "port": 3011,
+             "health_local": "http://127.0.0.1:3011/health",
+             "process_identity": {}, "supervision": {"kind": "launcher_pidfile",
+             "pidfile": "state/core.pid", "launch_log": "logs/core.log"}}
+        ]}
+        processes = []
+        def socket_ok(_config, _processes, **_kwargs):
+            return {"passed": True, "services": [
+                {"service": "core", "status": "verified", "pid": 42, "port": 3011}
+            ]}
+        with patch.object(MODULE, "inspect_processes", return_value=processes), \\
+             patch.object(MODULE, "verify_core", return_value={
+                 "service": "core", "status": "verified", "pid": 42
+             }), \\
+             patch.object(MODULE, "probe_health", return_value={"status": "healthy"}):
+            report = MODULE.verify(config, Path("."), socket_verifier=socket_ok)
+        self.assertTrue(report["socket_ownership_verified"])
+        self.assertTrue(report["passed"])
+
+        def wrong_owner(_config, _processes, **_kwargs):
+            return {"passed": True, "services": [
+                {"service": "core", "status": "verified", "pid": 99, "port": 3011}
+            ]}
+        with patch.object(MODULE, "inspect_processes", return_value=processes), \\
+             patch.object(MODULE, "verify_core", return_value={
+                 "service": "core", "status": "verified", "pid": 42
+             }), \\
+             patch.object(MODULE, "probe_health", return_value={"status": "healthy"}):
+            report = MODULE.verify(config, Path("."), socket_verifier=wrong_owner)
+        self.assertFalse(report["socket_ownership_verified"])
+        self.assertFalse(report["passed"])
