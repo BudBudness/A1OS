@@ -23,7 +23,13 @@
           "--port 3011"
         ]
       },
-      "port": 3011
+      "port": 3011,
+      "supervision": {
+        "kind": "launcher_pidfile",
+        "pidfile": "state/a1os-core.pid",
+        "launch_log": "logs/a1os-core-launch.log",
+        "launch_start_tolerance_seconds": 30
+      }
     },
     {
       "name": "little-oaks",
@@ -45,7 +51,11 @@
           "/data/data/com.termux/files/home/A1OS_RESTORED/products/verticals/little-oaks"
         ]
       },
-      "port": 3012
+      "port": 3012,
+      "supervision": {
+        "kind": "runit",
+        "service_name": "little-oaks"
+      }
     },
     {
       "name": "platform-api",
@@ -69,7 +79,11 @@
           "--workers 1"
         ]
       },
-      "port": 3013
+      "port": 3013,
+      "supervision": {
+        "kind": "runit",
+        "service_name": "a1os-platform-api"
+      }
     },
     {
       "name": "cloudflare-edge-observer",
